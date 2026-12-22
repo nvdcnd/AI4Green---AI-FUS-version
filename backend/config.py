@@ -5,12 +5,6 @@ Không bao giờ ghi key thật vào code: xem .env.example.
 import os
 from pathlib import Path
 
-import urllib3.util.connection
-
-# Mạng có IPv6 "treo" (không từ chối mà im lặng) làm mỗi lần gọi Gemini/VAI chờ hết timeout cho từng địa chỉ IPv6
-# (đo được ~160 giây/lần quét). Chỉ dùng IPv4 cho requests: nhanh và ổn định ở mọi mạng Việt Nam hiện nay.
-urllib3.util.connection.HAS_IPV6 = False
-
 BASE_DIR = Path(__file__).resolve().parent
 
 try:  # tự nạp file .env nếu có cài python-dotenv
@@ -40,6 +34,7 @@ GEMINI_LESSON_MODEL = os.environ.get("GEMINI_LESSON_MODEL", "gemini-3-flash-prev
 GEMINI_VERIFY_BELOW = float(os.environ.get("GEMINI_VERIFY_BELOW", 0.60))
 MAX_GEMINI_CHECKS = int(os.environ.get("MAX_GEMINI_CHECKS", 8))
 AI_CALLS_PER_HOUR = int(os.environ.get("AI_CALLS_PER_HOUR", 40))
+AI_TOTAL_PER_HOUR = int(os.environ.get("AI_TOTAL_PER_HOUR", 240))
 # /predict không cần đăng nhập → giới hạn tổng số lần Gemini kiểm tra ảnh mỗi giờ (hết thì chỉ dùng YOLO)
 GEMINI_VERIFY_PER_HOUR = int(os.environ.get("GEMINI_VERIFY_PER_HOUR", 400))
 LOG_GEMINI = _get_bool("LOG_GEMINI", False)
@@ -58,7 +53,7 @@ if _gac and not os.path.isabs(_gac):
     os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str((BASE_DIR / _gac).resolve())
 
 # --- Web & CORS ---
-ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
 ALLOWED_ORIGIN_REGEX = os.environ.get(
     "ALLOWED_ORIGIN_REGEX",
     r"https://([a-z0-9-]+\.)?(ai4g|ai4greenn)\.pages\.dev|http://(localhost|127\.0\.0\.1)(:\d+)?",

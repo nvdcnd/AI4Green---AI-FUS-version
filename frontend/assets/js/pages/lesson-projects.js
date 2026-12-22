@@ -4,6 +4,18 @@
    ========================================= */
 
 window.allLibraryItems = [];
+const projectSaveQueues = new WeakMap();
+const pendingProjectRefs = new WeakMap();
+
+function sanitizeLearningOutput(html) {
+    if (!window.DOMPurify) return window.AI4G.escapeHtml(html);
+    return DOMPurify.sanitize(String(html || ""), {
+        ALLOWED_TAGS: ["div", "section", "p", "br", "hr", "b", "strong", "i", "em", "u",
+            "h1", "h2", "h3", "h4", "h5", "h6", "ol", "ul", "li", "table",
+            "thead", "tbody", "tr", "th", "td", "caption", "span", "sup", "sub"],
+        ALLOWED_ATTR: ["colspan", "rowspan", "scope", "border"]
+    });
+}
 
 /**
  * Tách nội dung Phiếu Học Sinh / Đáp Án GV (tương thích ngược với dữ liệu cũ chứa delimiter)
@@ -37,50 +49,88 @@ function normalizeWorksheetObj(ws) {
  * Save current project to Firestore (`lesson_projects`)
  * @returns {Promise<string>} Project ID
  */
-async function saveProjectToFirebase() {
-    if (!currentUser) {
+function saveProjectToFirebase() {
+    const project = currentProject;
+    const user = currentUser;
+    const previous = projectSaveQueues.get(project) || Promise.resolve();
+    const pending = previous.catch(() => {}).then(() => writeProject(project, user));
+    projectSaveQueues.set(project, pending);
+    return pending;
+}
+
+async function writeProject(project, user) {
+    if (!user || currentUser?.uid !== user.uid) {
         throw new Error('Vui lòng đăng nhập để lưu dự án');
     }
 
-    const cleanWorksheet = currentProject.worksheet ? normalizeWorksheetObj(currentProject.worksheet) : null;
-    const cleanLessonPlan = currentProject.lessonPlan ? {
-        ...currentProject.lessonPlan,
-        html: window.AI4G.sanitizeHtml(currentProject.lessonPlan.html || '')
+    const cleanWorksheet = project.worksheet ? normalizeWorksheetObj(project.worksheet) : null;
+    const cleanLessonPlan = project.lessonPlan ? {
+        ...project.lessonPlan,
+        html: window.AI4G.sanitizeHtml(project.lessonPlan.html || '')
     } : null;
-
+    const timestamp = firebase.firestore.FieldValue.serverTimestamp();
+    const revision = project._revision || 0;
+    const existing = project.id && project._source !== 'lessons';
+    const ref = existing ? db.collection('lesson_projects').doc(project.id)
+        : pendingProjectRefs.get(project) || db.collection('lesson_projects').doc();
+    if (!existing) pendingProjectRefs.set(project, ref);
     const projectData = {
-        title: currentProject.title,
-        grade: currentProject.grade,
-        duration: Number(currentProject.duration) || 45,
-        subject: currentProject.subject,
-        objectives: currentProject.objectives,
-        materials: currentProject.materials,
-        status: currentProject.status || 'draft',
-        currentStep: currentProject.currentStep || currentStep || 1,
+        title: project.title,
+        grade: project.grade,
+        classNo: project.classNo || '',
+        duration: Number(project.duration) || 45,
+        subject: project.subject,
+        objectives: project.objectives,
+        materials: project.materials,
+        status: project.status || 'draft',
+        currentStep: project.currentStep || 1,
         lessonPlan: cleanLessonPlan,
         worksheet: cleanWorksheet,
-        gradingResults: Array.isArray(currentProject.gradingResults) ? currentProject.gradingResults : [],
-        teacherNotes: currentProject.teacherNotes || '',
-        authorId: currentUser.uid,
-        authorName: currentUser.displayName || '',
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        teacherNotes: project.teacherNotes || '',
+        authorId: user.uid,
+        authorName: user.displayName || '',
+        updatedAt: timestamp,
+        revision: revision + 1
     };
+    const bytes = new TextEncoder().encode(JSON.stringify(projectData)).length;
+    if (bytes > 800_000) throw new Error("Giáo án và phiếu bài tập quá dài để lưu. Hãy rút gọn nội dung.");
 
-    if (currentProject.id && currentProject._source !== 'lessons') {
-        await db.collection('lesson_projects')
-            .doc(currentProject.id)
-            .update(projectData);
-        return currentProject.id;
-    } else {
-        projectData.createdAt = firebase.firestore.FieldValue.serverTimestamp();
-        projectData.lastOpenedAt = firebase.firestore.FieldValue.serverTimestamp();
-
-        const docRef = await db.collection('lesson_projects').add(projectData);
-        currentProject.id = docRef.id;
-        currentProject._source = 'lesson_projects';
-        currentProject.createdAt = Date.now();
-        return docRef.id;
+    const grades = ref.collection('grades');
+    const storedIds = project._storedGradeIds || new Set();
+    const retainedIds = new Set();
+    const additions = [];
+    for (const result of project.gradingResults || []) {
+        const gradeRef = result._id ? grades.doc(result._id) : grades.doc();
+        result._id = gradeRef.id;
+        retainedIds.add(gradeRef.id);
+        if (!storedIds.has(gradeRef.id)) {
+            const { _id, ...payload } = result;
+            additions.push([gradeRef, payload]);
+        }
     }
+    const removals = [...storedIds].filter(id => !retainedIds.has(id));
+    if (additions.length + removals.length >= 500) throw new Error("Có quá nhiều kết quả thay đổi trong một lần lưu.");
+
+    await db.runTransaction(async txn => {
+        const stored = await txn.get(ref);
+        if (Boolean(existing) !== stored.exists || (stored.data()?.revision || 0) !== revision) {
+            throw new Error("Giáo án đã thay đổi ở phiên khác. Hãy mở lại từ thư viện.");
+        }
+        if (existing) {
+            txn.update(ref, { ...projectData, gradingResults: firebase.firestore.FieldValue.delete() });
+        } else {
+            txn.set(ref, { ...projectData, createdAt: timestamp, lastOpenedAt: timestamp });
+        }
+        for (const [gradeRef, payload] of additions) txn.set(gradeRef, payload);
+        for (const id of removals) txn.delete(grades.doc(id));
+    });
+
+    project.id = ref.id;
+    project._source = 'lesson_projects';
+    project._revision = revision + 1;
+    project._storedGradeIds = retainedIds;
+    pendingProjectRefs.delete(project);
+    return ref.id;
 }
 
 /**
@@ -98,6 +148,8 @@ async function loadProjectFromFirebase(projectId, source = 'lesson_projects') {
         }
 
         const data = docSnap.data();
+        const storedGrades = colName === 'lesson_projects'
+            ? (await docSnap.ref.collection('grades').get()).docs : [];
 
         if (colName === 'lessons') {
             const wsRaw = data.worksheetHtml
@@ -111,6 +163,7 @@ async function loadProjectFromFirebase(projectId, source = 'lesson_projects') {
                 _source: 'lessons',
                 title: data.title || '',
                 grade: data.grade || 'THCS',
+                classNo: data.classNo || '',
                 duration: Number(data.duration) || 45,
                 subject: data.subject || '',
                 objectives: data.objectives || '',
@@ -133,6 +186,7 @@ async function loadProjectFromFirebase(projectId, source = 'lesson_projects') {
                 _source: 'lesson_projects',
                 title: data.title || '',
                 grade: data.grade || 'THCS',
+                classNo: data.classNo || '',
                 duration: Number(data.duration) || 45,
                 subject: data.subject || '',
                 objectives: data.objectives || '',
@@ -144,7 +198,12 @@ async function loadProjectFromFirebase(projectId, source = 'lesson_projects') {
                     html: window.AI4G.sanitizeHtml(data.lessonPlan.html || '')
                 } : null,
                 worksheet: normalizeWorksheetObj(data.worksheet),
-                gradingResults: Array.isArray(data.gradingResults) ? data.gradingResults : [],
+                gradingResults: [
+                    ...(Array.isArray(data.gradingResults) ? data.gradingResults : []),
+                    ...storedGrades.map(grade => ({ ...grade.data(), _id: grade.id }))
+                ].sort((a, b) => window.AI4G.toMillis(a.gradedAt) - window.AI4G.toMillis(b.gradedAt)),
+                _revision: data.revision || 0,
+                _storedGradeIds: new Set(storedGrades.map(grade => grade.id)),
                 teacherNotes: data.teacherNotes || '',
                 authorId: data.authorId,
                 authorName: data.authorName,
@@ -170,8 +229,12 @@ async function loadProjectFromFirebase(projectId, source = 'lesson_projects') {
  * Restore UI state from currentProject
  */
 function restoreProjectState() {
+    resetGradingPhoto();
+    $('retrySaveGrades').hidden = true;
+    $('studentName').value = '';
     if ($('projectName')) $('projectName').value = currentProject.title || '';
     if ($('grade')) $('grade').value = currentProject.grade || 'THCS';
+    if ($('classNo')) $('classNo').value = currentProject.classNo || '';
     if ($('duration')) $('duration').value = currentProject.duration || 45;
     if ($('subject')) $('subject').value = currentProject.subject || '';
     if ($('objectives')) $('objectives').value = currentProject.objectives || '';
@@ -234,7 +297,22 @@ async function deleteProjectFromFirebase(projectId, source = 'lesson_projects') 
 
     try {
         const colName = source === 'lessons' ? 'lessons' : 'lesson_projects';
-        await db.collection(colName).doc(projectId).delete();
+        const ref = db.collection(colName).doc(projectId);
+        if (colName === 'lessons') {
+            await ref.delete();
+        } else {
+            const project = await ref.get();
+            if (!project.exists) throw new Error('Giáo án đã bị xoá.');
+            const grades = await ref.collection('grades').get();
+            await db.runTransaction(async txn => {
+                const latest = await txn.get(ref);
+                if (latest.data()?.revision !== project.data().revision || !latest.exists) {
+                    throw new Error('Giáo án vừa thay đổi. Hãy tải lại thư viện trước khi xoá.');
+                }
+                for (const grade of grades.docs) txn.delete(grade.ref);
+                txn.delete(ref);
+            });
+        }
         showToast('Đã xóa giáo án');
 
         if (currentProject.id === projectId) {
@@ -255,9 +333,10 @@ async function loadProjectLibrary() {
 
     const container = $('historyList');
     try {
-        const [projSnap, legacySnap] = await Promise.all([
+        const [projSnap, legacyByUid, legacyByAuthor] = await Promise.all([
             db.collection('lesson_projects').where('authorId', '==', currentUser.uid).get(),
-            db.collection('lessons').where('uid', '==', currentUser.uid).limit(100).get().catch(() => ({ docs: [] }))
+            db.collection('lessons').where('uid', '==', currentUser.uid).limit(100).get().catch(() => ({ docs: [] })),
+            db.collection('lessons').where('authorId', '==', currentUser.uid).limit(100).get().catch(() => ({ docs: [] }))
         ]);
 
         const items = [];
@@ -279,7 +358,8 @@ async function loadProjectLibrary() {
             if (raw.title) seenTitles.add(`${raw.title}__${raw.subject || ''}__${raw.grade || ''}`);
         });
 
-        legacySnap.docs.forEach(d => {
+        const legacyDocs = new Map([...legacyByUid.docs, ...legacyByAuthor.docs].map(doc => [doc.id, doc]));
+        legacyDocs.forEach(d => {
             const raw = d.data();
             const sig = `${raw.title || ''}__${raw.subject || ''}__${raw.grade || ''}`;
             if (seenTitles.has(sig)) return; // tránh hiển thị trùng bản cũ đã có trong lesson_projects
@@ -558,32 +638,39 @@ function displayAllGradingResults() {
 }
 
 async function deleteGradingResult(index) {
+    const project = currentProject;
+    const result = project.gradingResults[index];
+    if (!result) return;
     if (!(await AI4G.confirm({ title: "Xoá kết quả chấm?", message: "Kết quả chấm này sẽ bị xoá vĩnh viễn.", confirmText: "Xoá", danger: true }))) {
         return;
     }
 
-    currentProject.gradingResults.splice(index, 1);
+    if (project !== currentProject) return;
+    const position = project.gradingResults.indexOf(result);
+    if (position < 0) return;
+    const previousStatus = project.status;
+    project.gradingResults.splice(position, 1);
 
     if (currentProject.gradingResults.length === 0) {
         currentProject.status = currentProject.worksheet ? 'worksheet_created' : 'lesson_created';
     }
 
-    if (currentUser && currentProject.title) {
-        await saveProjectToFirebase().catch(err => console.warn('Auto-save grading delete:', err));
+    try {
+        await saveProjectToFirebase();
+    } catch (error) {
+        project.gradingResults.splice(position, 0, result);
+        project.status = previousStatus;
+        showToast('Chưa xoá được kết quả: ' + error.message, 'error');
+        return;
     }
-    displayAllGradingResults();
+    if (project === currentProject) displayAllGradingResults();
     showToast('Đã xóa kết quả chấm');
 }
 
 function addAnotherStudent() {
     if ($('studentName')) $('studentName').value = '';
-    if ($('studentWorkPreview')) {
-        $('studentWorkPreview').style.display = 'none';
-        $('studentWorkPreview').src = '';
-    }
+    resetGradingPhoto();
     if ($('uploadGradingZone')) $('uploadGradingZone').style.display = 'flex';
-    if ($('gradeBtn')) $('gradeBtn').disabled = true;
-    if ($('assessmentInput')) $('assessmentInput').value = '';
     showToast('Sẵn sàng chấm bài tiếp theo');
 }
 

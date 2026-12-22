@@ -1,6 +1,12 @@
 # Cloudflare Pages: quy tắc cache.
 # CSS/JS không có mã băm trong tên file → bắt trình duyệt hỏi lại server mỗi lần (trả 304 rất nhanh
 # nếu không đổi). Nhờ vậy deploy xong là người dùng thấy bản mới ngay, không bị "kẹt" bản cũ.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(), geolocation=()
+
 /assets/css/*
   Cache-Control: public, max-age=0, must-revalidate
 

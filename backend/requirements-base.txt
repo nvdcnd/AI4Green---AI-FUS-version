@@ -1,0 +1,9 @@
+# API, ảnh đầu vào và Firebase Admin
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
+python-dotenv==1.2.4
+tzdata==2026.6
+pillow==13.0.0
+requests==2.34.2
+firebase-admin==7.8.0

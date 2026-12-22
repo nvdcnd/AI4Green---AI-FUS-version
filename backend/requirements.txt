@@ -1,15 +1,4 @@
-# Web server
-fastapi>=0.110,<1.0
-uvicorn[standard]>=0.29
-python-multipart>=0.0.9
-python-dotenv>=1.0
-tzdata>=2024.1          # dữ liệu múi giờ cho Windows
+-r requirements-base.txt
 
-# AI
-ultralytics>=8.2
-pillow>=10.0
-numpy>=1.26
-requests>=2.31
-
-# Firebase Admin (xác thực người dùng, ghi XP/coin)
-firebase-admin>=6.5
+# Mô hình chạy khi phục vụ /predict.
+ultralytics==8.4.253

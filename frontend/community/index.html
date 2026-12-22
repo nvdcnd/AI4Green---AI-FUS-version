@@ -113,9 +113,9 @@
                         <button class="nav-item" data-tab="notifications" onclick="window.switchTab('notifications')">
                             <i class="ri-notification-3-line"></i> Thông báo
                         </button>
-                        <button class="nav-item" data-tab="settings" onclick="window.switchTab('settings')">
+                        <a class="nav-item" href="../cai-dat/index.html">
                             <i class="ri-settings-3-line"></i> Cài đặt
-                        </button>
+                        </a>
                     </nav>
                 </div>
             </aside>
@@ -476,87 +476,7 @@
                     </div>
 
                     <!-- Settings View -->
-                    <div id="settingsView" class="hidden">
-                        <div class="hero-callout">
-                            <div class="hero-callout-inner">
-                                <div class="hero-callout-icon">
-                                    <i class="ri-settings-3-line"></i>
-                                </div>
-                                <div>
-                                    <h2 class="hero-title">Cài đặt</h2>
-                                    <p class="hero-sub">Hồ sơ của em</p>
-                                </div>
-                            </div>
-                        </div>
 
-                        <!-- Settings Sections -->
-                        <div class="settings-container">
-                            <div class="settings-section">
-                                <h3><i class="ri-user-settings-line"></i> Tài khoản</h3>
-                                <div class="settings-item">
-                                    <div class="settings-item-info">
-                                        <strong>Chỉnh sửa hồ sơ</strong>
-                                        <p>Cập nhật thông tin cá nhân của bạn</p>
-                                    </div>
-                                    <button class="btn-action" onclick="window.openEditProfile()">
-                                        <i class="ri-edit-line"></i> Chỉnh sửa
-                                    </button>
-                                </div>
-                                <div class="settings-item">
-                                    <div class="settings-item-info">
-                                        <strong>Email</strong>
-                                        <p id="settingsEmail">Loading...</p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="settings-section">
-                                <h3><i class="ri-notification-badge-line"></i> Thông báo</h3>
-                                <div class="settings-item">
-                                    <div class="settings-item-info">
-                                        <strong>Thông báo email</strong>
-                                        <p>Nhận email khi có hoạt động mới</p>
-                                    </div>
-                                    <label class="toggle-switch">
-                                        <input type="checkbox" checked>
-                                        <span class="toggle-slider"></span>
-                                    </label>
-                                </div>
-                                <div class="settings-item">
-                                    <div class="settings-item-info">
-                                        <strong>Thông báo đẩy</strong>
-                                        <p>Nhận thông báo trên trình duyệt</p>
-                                    </div>
-                                    <label class="toggle-switch">
-                                        <input type="checkbox">
-                                        <span class="toggle-slider"></span>
-                                    </label>
-                                </div>
-                            </div>
-
-                            <div class="settings-section">
-                                <h3><i class="ri-shield-check-line"></i> Quyền riêng tư</h3>
-                                <div class="settings-item">
-                                    <div class="settings-item-info">
-                                        <strong>Hồ sơ công khai</strong>
-                                        <p>Cho phép mọi người xem hồ sơ của bạn</p>
-                                    </div>
-                                    <label class="toggle-switch">
-                                        <input type="checkbox" checked>
-                                        <span class="toggle-slider"></span>
-                                    </label>
-                                </div>
-                            </div>
-
-                            <div class="settings-section">
-                                <h3><i class="ri-logout-box-line"></i> Tài khoản</h3>
-                                <button class="btn-action" onclick="window.signOutUser()"
-                                    style="width:100%;justify-content:center;color:#e74c3c">
-                                    <i class="ri-logout-box-line"></i> Đăng xuất
-                                </button>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </main>
 
@@ -631,6 +551,7 @@
                     <i class="ri-footprint-line"></i> Các bước thực hiện
                 </h3>
                 <div id="g_stepsContainer"></div>
+                <p class="empty-note">Nhờ người lớn hỗ trợ khi dùng kéo, dao hoặc keo nóng. Tránh dùng pin, bóng đèn và thủy tinh để làm đồ thủ công.</p>
 
                 <button class="auth-btn btn-large" id="g_actionBtn" style="margin-top:var(--s7)">
                     <i class="ri-checkbox-circle-line"></i> Đã hoàn thành (+20 XP)
@@ -730,9 +651,9 @@
                 <button class="nav-item" onclick="window.switchTab('notifications'); window.closeMobileSidebars();">
                     <i class="ri-notification-3-line"></i> Thông báo
                 </button>
-                <button class="nav-item" onclick="window.switchTab('settings'); window.closeMobileSidebars();">
+                <a class="nav-item" href="../cai-dat/index.html">
                     <i class="ri-settings-3-line"></i> Cài đặt
-                </button>
+                </a>
             </div>
         </div>
     </div>
@@ -776,7 +697,8 @@
 
     <!-- Scripts -->
     <script src="../assets/js/core/loading.js" data-auto-page-load></script>
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js" crossorigin="anonymous"
+        integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL"></script>
     <script src="../assets/js/core/config.js"></script>
     <script src="../assets/js/core/api.js"></script>
     <script src="../assets/js/core/mascot.js"></script>

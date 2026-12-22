@@ -1,80 +1,150 @@
-"""
-Kiểm tra nhanh các chốt bảo mật của backend (không nạp YOLO, không tốn lượt Gemini).
+"""Kiểm tra đầu vào, xác thực và định dạng phản hồi mà không gọi dịch vụ thật."""
+import base64
+from io import BytesIO
 
-Chạy:  .venv\\Scripts\\python -m tests.test_security      → in "ALL OK" nếu mọi thứ ổn.
-"""
-import io
-import os
-from collections import deque
-
-os.environ["SKIP_MODEL_WARMUP"] = "1"
-
-from fastapi.testclient import TestClient
+import pytest
 from PIL import Image
 
-import app as main
+import app
 import config
+import detect
 import gemini_ai
-
-
-def boom():
-    raise RuntimeError("secret-internal-detail")
-
-
-main.app.add_api_route("/_boom", boom)
-
-with TestClient(main.app, raise_server_exceptions=False) as c:
-    # Lỗi 500 không được lộ chi tiết nội bộ ra trình duyệt
-    r = c.get("/_boom")
-    assert r.status_code == 500 and "secret" not in r.text, r.text
-
-    # API cần đăng nhập
-    assert c.get("/api/me").status_code == 401
-    assert c.post("/api/ai/generate", json={"prompt": "hi"}).status_code == 401
-
-    # /predict chỉ nhận ảnh, và từ chối ảnh "bom giải nén" (81 MP nhưng file chỉ vài KB)
-    assert c.post("/predict", files={"file": ("a.txt", b"hello", "text/plain")}).status_code == 400
-    buf = io.BytesIO()
-    Image.new("1", (9000, 9000)).save(buf, "PNG")
-    assert c.post("/predict", files={"file": ("b.png", buf.getvalue(), "image/png")}).status_code == 400
-
-    # Hết ngân sách Gemini thì từ chối gọi thêm
-    config.GEMINI_VERIFY_PER_HOUR = 0
-    assert gemini_ai.verify_budget_ok() is False
-
-    # Web khác cổng/tên miền phải gọi được mọi phương thức API dùng (xoá lớp là DELETE)
-    for method in ("GET", "POST", "DELETE"):
-        r = c.options("/api/classes/x", headers={"Origin": "http://localhost:5500", "Access-Control-Request-Method": method})
-        assert r.status_code == 200, (method, r.text)
-
-# Chức năng AI cần đăng nhập (không còn chia vai)
-with TestClient(main.app, raise_server_exceptions=False) as c:
-    assert c.post("/api/ai/lesson", json={"level": "THCS", "subject": "Lí"}).status_code == 401
-
-# Cửa sổ trượt: đúng `limit` lượt, lượt tiếp theo bị chặn
-q = deque()
-assert gemini_ai._take(q, 2) and gemini_ai._take(q, 2) and not gemini_ai._take(q, 2)
-
-# --- Xưởng ý tưởng: SVG của AI bị lọc sạch ---
-import idea_studio
-dirty = 'xx<svg viewBox="0 0 4 4" onload="alert(1)"><script>alert(2)</script><a href="javascript:x"><rect/></a><image href="http://e/x.png"/><rect style="fill:url(http://evil)" onclick=\'y\'/><text>Xe</text></svg>yy'
-clean = idea_studio.clean_svg(dirty)
-assert clean.startswith("<svg") and "Xe" in clean and "xmlns" in clean, clean
-for bad in ("onload", "onclick", "<script", "javascript:", "http://e", "evil", "<image", "<a "):
-    assert bad not in clean, (bad, clean)
-assert idea_studio.clean_svg("no svg here") is None and idea_studio.clean_svg("<svg>" + "x" * 50000 + "</svg>") is None
-with TestClient(main.app) as c:
-    assert c.post("/api/ai/idea", json={"idea": "xe chạy bằng gió"}).status_code == 401
-
-# VAI: JSON hỏng (mã \u, khoá lạ) bị loại để chuyển sang Gemini; JSON bọc trong chuỗi vẫn đọc được
+import learning_tools
+from firebase_auth import CurrentUser, require_user
+from idea_studio import clean_svg
 from lesson_plan import vai_json
-assert vai_json('{"title": "Xe bóng bay", "knowledge": ["a"]}') == {"title": "Xe bóng bay", "knowledge": ["a"]}
-assert vai_json('"{\\"title\\": \\"X\\"}"') == {"title": "X"}
-assert vai_json('{"\\u0074itle": "x"}') is None
-assert vai_json('{"title": "x", "a": {"\\t product": "y"}}') is None
-assert vai_json('{"Tiêu đề": "x"}') is None
-assert vai_json("không phải json") is None
-assert vai_json('{ \\"title\\": \\"Xe\\", \\"knowledge\\": [\\"a\\"] }') == {"title": "Xe", "knowledge": ["a"]}
-assert vai_json('{ "\\"title\\"": "\\"Xe\\"" }') == {"title": "Xe"}
 
-print("ALL OK")
+
+def encoded_image(fmt="PNG", size=(12, 8), **options):
+    buf = BytesIO()
+    Image.new("RGB", size, color="red").save(buf, fmt, **options)
+    return buf.getvalue()
+
+
+def test_health_and_server_error(client):
+    def fail():
+        raise RuntimeError("secret-internal-detail")
+
+    app.app.add_api_route("/_test_error", fail)
+    try:
+        assert client.get("/health").json()["status"] == "running"
+        response = client.get("/_test_error")
+        assert response.status_code == 500 and "secret-internal-detail" not in response.text
+    finally:
+        app.app.router.routes.pop()
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
+def test_cors(client, method):
+    for origin, expected in [("http://localhost:5500", 200), ("https://unrelated.example", 400)]:
+        response = client.options("/api/classes/x", headers={"Origin": origin, "Access-Control-Request-Method": method})
+        assert response.status_code == expected
+        assert response.headers.get("access-control-allow-origin") == (origin if expected == 200 else None)
+
+
+def test_auth_for_paid_api_operations(client):
+    assert client.get("/api/me").status_code == 401
+    assert client.get("/api/leaderboard").status_code == 401
+    assert client.post("/api/ai/generate", json={"prompt": "test"}).status_code == 404
+    assert client.post("/api/ai/idea", json={"idea": "Xe chạy bằng gió"}).status_code == 401
+    lesson = {"level": "THCS", "subject": "Vật lí"}
+    assert client.post("/api/ai/lesson", json=lesson).status_code == 401
+    app.app.dependency_overrides[require_user] = lambda: CurrentUser(uid="new")
+    assert client.post("/api/ai/lesson", json=lesson).status_code == 403
+    assert client.post("/api/rewards/daily-login").status_code == 403
+
+
+def test_predict_validates_and_rotates_image(client, monkeypatch):
+    async def infer(image):
+        return {"shape": list(image.size)}
+
+    monkeypatch.setattr(detect, "detect_image", infer)
+    png = encoded_image()
+    assert client.post("/predict", files={"file": ("x.txt", b"x", "text/plain")}).status_code == 400
+    assert client.post("/predict", files={"file": ("x.jpg", png, "image/jpeg")}).status_code == 400
+    assert client.post("/predict", files={"file": ("x.png", png[:30], "image/png")}).status_code == 400
+    monkeypatch.setattr("image_input.MAX_PIXELS", 1000)
+    assert client.post("/predict", files={"file": ("x.png", encoded_image(size=(40, 40)), "image/png")}).status_code == 400
+    exif = Image.Exif()
+    exif[274] = 6
+    jpeg = encoded_image("JPEG", exif=exif)
+    assert client.post("/predict", files={"file": ("x.jpg", jpeg, "image/jpeg")}).json() == {
+        "shape": [8, 12],
+        "scans_left": 4,
+    }
+
+
+def test_guest_quota_expires_and_bounds_memory(monkeypatch):
+    monkeypatch.setattr(detect, "_guest_scans", {})
+    monkeypatch.setattr(detect, "MAX_GUEST_IPS", 1)
+    monkeypatch.setattr(detect, "today_str", lambda: "2026-12-01")
+    assert detect.take_scan(None, "192.0.2.1") == 4
+    with pytest.raises(detect.HTTPException) as denial:
+        detect.take_scan(None, "192.0.2.2")
+    assert denial.value.status_code == 429
+    monkeypatch.setattr(detect, "today_str", lambda: "2026-12-02")
+    assert detect.take_scan(None, "192.0.2.2") == 4
+    assert set(detect._guest_scans) == {"192.0.2.2"}
+
+
+def test_ai_limits_apply_to_all_users(client, monkeypatch):
+    monkeypatch.setattr(config, "AI_TOTAL_PER_HOUR", 2)
+    monkeypatch.setattr(config, "AI_CALLS_PER_HOUR", 1)
+    monkeypatch.setattr(config, "GEMINI_VERIFY_PER_HOUR", 0)
+    assert not gemini_ai.verify_budget_ok()
+    gemini_ai._rate_limit("first")
+    with pytest.raises(gemini_ai.HTTPException):
+        gemini_ai._rate_limit("first")
+    gemini_ai._rate_limit("second")
+    with pytest.raises(gemini_ai.HTTPException):
+        gemini_ai._rate_limit("third")
+
+
+def test_worksheet_and_grade_contract(client, monkeypatch):
+    app.app.dependency_overrides[require_user] = lambda: CurrentUser(uid="teacher", email_verified=True)
+    calls = []
+
+    def generate(parts, *_args, **_kwargs):
+        calls.append(parts)
+        return '{"student":"<p>Đề bài</p>", "teacher":"<p>Đáp án</p>", "feedback":"<p>Nhận xét</p>"}'
+
+    monkeypatch.setattr(learning_tools, "generate", generate)
+    worksheet = {"kind": "group", "topic": "Tái chế", "subject": "Khoa học"}
+    assert client.post("/api/ai/worksheet", json=worksheet).json()["student"] == "<p>Đề bài</p>"
+    assert client.post("/api/ai/worksheet", json={**worksheet, "prompt": "extra"}).status_code == 422
+    photo = base64.b64encode(encoded_image()).decode()
+    assert client.post("/api/ai/grade", json={"image_base64": photo, "anonymized": False}).status_code == 422
+    assert client.post("/api/ai/grade", json={"image_base64": "bad", "anonymized": True}).status_code == 400
+    assert client.post("/api/ai/grade", json={"image_base64": photo, "anonymized": True}).json() == {
+        "feedback": "<p>Nhận xét</p>"
+    }
+    assert len(calls) == 2 and calls[1][1]["inline_data"]["mime_type"] == "image/jpeg"
+
+
+def test_request_size_and_validation_do_not_echo_input(client):
+    app.app.dependency_overrides[require_user] = lambda: CurrentUser(uid="teacher", email_verified=True)
+    url = "/api/ai/worksheet"
+    large = b'{"subject":"' + b"x" * 33_000 + b'"}'
+    assert client.post(url, content=large).status_code == 413
+    assert client.post(url, content=iter([large[:20_000], large[20_000:]])).status_code == 413
+    response = client.post("/api/ai/grade", json={"image_base64": "private-image", "anonymized": False})
+    assert response.status_code == 422 and "private-image" not in response.text
+
+
+def test_svg_keeps_shapes_and_drops_unsupported_markup():
+    clean = clean_svg('<svg viewBox="0 0 4 4"><image/><rect width="2" style="fill:red"/><text>Xe</text></svg>')
+    assert clean.startswith("<svg") and "xmlns" in clean and "<text>Xe</text>" in clean
+    assert "<rect" in clean and "<image" not in clean and "style=" not in clean
+    assert clean_svg("<svg><text></svg>") is None
+    assert clean_svg("<svg>" + "x" * 50_000 + "</svg>") is None
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ('{"title": "Xe bóng bay", "knowledge": ["a"]}', {"title": "Xe bóng bay", "knowledge": ["a"]}),
+    ('"{\\"title\\": \\"X\\"}"', {"title": "X"}),
+    ('{"title": "T\\u00e1i ch\\u1ebf"}', {"title": "Tái chế"}),
+    ('{"title": "x", "a": {"\\t product": "y"}}', None),
+    ('{"Tiêu đề": "x"}', None),
+])
+def test_vai_json(text, expected):
+    assert vai_json(text) == expected

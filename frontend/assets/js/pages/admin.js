@@ -2,16 +2,17 @@
    ADMIN DASHBOARD - COMPLETE FUNCTIONALITY
    ======================================== */
 
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
-import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
-import { getFirestore, collection, getDocs, getDoc, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import { getFirestore, collection, getDocs, getDoc, getCountFromServer, query, where, orderBy, limit,
+    addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
 // ============================================================
 // FIREBASE & CORE CONFIGURATION
 // ============================================================
 
 const {
-    config: { firebase: firebaseConfig, adminEmails: ADMIN_EMAILS, imgbbApiKey: IMGBB_API_KEY },
+    config: { firebase: firebaseConfig, adminEmails: ADMIN_EMAILS },
     MATERIALS: STANDARD_MATERIALS,
     escapeHtml: esc,
     safeUrl,
@@ -56,7 +57,7 @@ const GOOGLE_BTN_HTML = `
 // ============================================================
 
 onAuthStateChanged(auth, (user) => {
-    if (user && ADMIN_EMAILS.includes(user.email)) {
+    if (user?.emailVerified && ADMIN_EMAILS.includes(user.email)) {
         currentUser = user;
         showDashboard();
         loadDashboard();
@@ -80,7 +81,7 @@ $('googleSignInBtn').addEventListener('click', async () => {
         const result = await signInWithPopup(auth, googleProvider);
         const user = result.user;
 
-        if (!ADMIN_EMAILS.includes(user.email)) {
+        if (!user.emailVerified || !ADMIN_EMAILS.includes(user.email)) {
             await signOut(auth);
             showToast('Email này không có quyền admin!', 'error');
             $('googleSignInBtn').disabled = false;
@@ -231,24 +232,15 @@ async function loadDashboard() {
 
 async function loadStats() {
     try {
-        const [usersSnapshot, projectsSnapshot, postsSnapshot] = await Promise.all([
-            getDocs(collection(db, 'users')),
-            getDocs(collection(db, 'projects')),
-            getDocs(collection(db, 'posts'))
-        ]);
-
-        $('totalUsers').textContent = usersSnapshot.size;
-        $('totalProjects').textContent = projectsSnapshot.size;
-        $('totalPosts').textContent = postsSnapshot.size;
-
-        let pendingCount = 0;
-        projectsSnapshot.forEach(d => {
-            if (d.data().status === 'pending') pendingCount++;
-        });
-        postsSnapshot.forEach(d => {
-            if (d.data().status === 'pending') pendingCount++;
-        });
-        $('totalPending').textContent = pendingCount;
+        const users = collection(db, 'users');
+        const projects = collection(db, 'projects');
+        const posts = collection(db, 'posts');
+        const counts = await Promise.all([users, projects, posts, query(projects, where('status', '==', 'pending')),
+            query(posts, where('status', '==', 'pending'))].map(async ref => (await getCountFromServer(ref)).data().count));
+        $('totalUsers').textContent = counts[0];
+        $('totalProjects').textContent = counts[1];
+        $('totalPosts').textContent = counts[2];
+        $('totalPending').textContent = counts[3] + counts[4];
     } catch (error) {
         console.error('Error loading stats:', error);
     }
@@ -260,8 +252,8 @@ async function loadRecentActivity() {
 
     try {
         const [projectsSnapshot, postsSnapshot] = await Promise.all([
-            getDocs(collection(db, 'projects')),
-            getDocs(collection(db, 'posts'))
+            getDocs(query(collection(db, 'projects'), orderBy('created_at', 'desc'), limit(10))),
+            getDocs(query(collection(db, 'posts'), orderBy('created_at', 'desc'), limit(10)))
         ]);
 
         const activities = [];
@@ -404,7 +396,7 @@ window.viewUser = async (userId) => {
 };
 
 window.deleteUser = async (userId) => {
-    if (!(await AI4G.confirm({ title: "Xác nhận xoá", message: "Bạn có chắc muốn xóa người dùng này? Hành động này không thể hoàn tác.", confirmText: "Xoá", danger: true }))) return;
+    if (!(await AI4G.confirm({ title: "Xoá hồ sơ Firestore?", message: "Thao tác này xoá tài liệu hồ sơ và số dư XP, Green Coin trên tài liệu đó.", confirmText: "Xoá hồ sơ", danger: true }))) return;
 
     try {
         await deleteDoc(doc(db, 'users', userId));
@@ -493,6 +485,7 @@ async function loadProjects() {
                 </td>
             </tr>`;
         }).join('');
+        applyModerationFilters('projects');
     } catch (error) {
         console.error('Error loading projects:', error);
         tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 2rem; color: #ef4444;">Lỗi khi tải dữ liệu</td></tr>';
@@ -522,7 +515,8 @@ window.viewProject = async (projectId) => {
         ? `<ul style="margin:6px 0 12px;padding-left:20px">${p.materials_display.map(m => `<li>${esc(m)}</li>`).join('')}</ul>`
         : '<p>Chưa liệt kê vật liệu</p>';
     const stepsHtml = p.steps.length
-        ? p.steps.map(s => `<div style="margin-bottom:8px;padding:8px 10px;background:#f8fafc;border-radius:10px"><b>Bước ${esc(s.order)}:</b> ${esc(s.text)}</div>`).join('')
+        ? p.steps.map(s => `<div style="margin-bottom:8px;padding:8px 10px;background:#f8fafc;border-radius:10px"><b>Bước ${esc(s.order)}:</b> ${esc(s.text)}
+            ${safeUrl(s.image) ? `<img src="${esc(safeUrl(s.image))}" alt="Ảnh bước ${esc(s.order)}" loading="lazy" style="display:block;max-width:100%;max-height:240px">` : ""}</div>`).join('')
         : '<p>Không có bước hướng dẫn</p>';
 
     openDetailModal(p.title, `
@@ -546,7 +540,7 @@ window.approveProject = async (projectId) => {
         await updateDoc(doc(db, 'projects', projectId), {
             status: 'approved',
             approved_at: serverTimestamp(),
-            approved_by: currentUser?.email || 'admin'
+            approved_by: currentUser.uid
         });
         showToast('Đã duyệt dự án', 'success');
         loadProjects();
@@ -563,7 +557,7 @@ window.rejectProject = async (projectId) => {
         await updateDoc(doc(db, 'projects', projectId), {
             status: 'rejected',
             rejected_at: serverTimestamp(),
-            rejected_by: currentUser?.email || 'admin'
+            rejected_by: currentUser.uid
         });
         showToast('Đã từ chối dự án', 'success');
         loadProjects();
@@ -588,22 +582,18 @@ window.deleteProject = async (projectId) => {
     }
 };
 
-$('searchProjects').addEventListener('input', (e) => {
-    const searchTerm = e.target.value.toLowerCase();
-    const rows = document.querySelectorAll('#projectsTableBody tr');
-    rows.forEach(row => {
-        const text = row.textContent.toLowerCase();
-        row.style.display = text.includes(searchTerm) ? '' : 'none';
+function applyModerationFilters(kind) {
+    const projects = kind === 'projects';
+    const term = $(projects ? 'searchProjects' : 'searchPosts').value.trim().toLowerCase();
+    const status = $(projects ? 'filterProjectStatus' : 'filterPostStatus').value;
+    document.querySelectorAll(`#${kind}TableBody tr[data-status]`).forEach(row => {
+        row.hidden = !(row.textContent.toLowerCase().includes(term)
+            && (status === 'all' || row.dataset.status === status));
     });
-});
+}
 
-$('filterProjectStatus').addEventListener('change', (e) => {
-    const status = e.target.value;
-    const rows = document.querySelectorAll('#projectsTableBody tr');
-    rows.forEach(row => {
-        row.style.display = (status === 'all' || row.dataset.status === status) ? '' : 'none';
-    });
-});
+$('searchProjects').addEventListener('input', () => applyModerationFilters('projects'));
+$('filterProjectStatus').addEventListener('change', () => applyModerationFilters('projects'));
 
 // ============================================================
 // POST MANAGEMENT
@@ -626,7 +616,7 @@ async function loadPosts() {
                 ...raw,
                 like_count: likeCount,
                 created_at_ms: toMillis(raw.created_at),
-                status: raw.status || 'approved'
+                status: raw.status || 'pending'
             };
             posts.push(post);
             cachedPosts.set(post.id, post);
@@ -676,6 +666,7 @@ async function loadPosts() {
                 </td>
             </tr>`;
         }).join('');
+        applyModerationFilters('posts');
     } catch (error) {
         console.error('Error loading posts:', error);
         tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 2rem; color: #ef4444;">Lỗi khi tải dữ liệu</td></tr>';
@@ -723,7 +714,7 @@ window.approvePost = async (postId) => {
         await updateDoc(doc(db, 'posts', postId), {
             status: 'approved',
             approved_at: serverTimestamp(),
-            approved_by: currentUser?.email || 'admin'
+            approved_by: currentUser.uid
         });
         showToast('Đã duyệt bài viết', 'success');
         loadPosts();
@@ -740,7 +731,7 @@ window.rejectPost = async (postId) => {
         await updateDoc(doc(db, 'posts', postId), {
             status: 'rejected',
             rejected_at: serverTimestamp(),
-            rejected_by: currentUser?.email || 'admin'
+            rejected_by: currentUser.uid
         });
         showToast('Đã từ chối bài viết', 'success');
         loadPosts();
@@ -765,22 +756,8 @@ window.deletePost = async (postId) => {
     }
 };
 
-$('searchPosts').addEventListener('input', (e) => {
-    const searchTerm = e.target.value.toLowerCase();
-    const rows = document.querySelectorAll('#postsTableBody tr');
-    rows.forEach(row => {
-        const text = row.textContent.toLowerCase();
-        row.style.display = text.includes(searchTerm) ? '' : 'none';
-    });
-});
-
-$('filterPostStatus').addEventListener('change', (e) => {
-    const status = e.target.value;
-    const rows = document.querySelectorAll('#postsTableBody tr');
-    rows.forEach(row => {
-        row.style.display = (status === 'all' || row.dataset.status === status) ? '' : 'none';
-    });
-});
+$('searchPosts').addEventListener('input', () => applyModerationFilters('posts'));
+$('filterPostStatus').addEventListener('change', () => applyModerationFilters('posts'));
 
 // ============================================================
 // ADD SYSTEM PROJECT
@@ -801,15 +778,19 @@ $('btnAddMaterial').addEventListener('click', () => {
     const select = $('materialSelect');
     const key = select.value;
     const label = select.options[select.selectedIndex].text;
-    const qty = parseInt($('materialQty').value, 10);
+    const qty = Number($('materialQty').value);
 
-    if (qty <= 0 || isNaN(qty)) {
-        showToast('Số lượng phải lớn hơn 0', 'error');
+    if (!Number.isInteger(qty) || qty < 1 || qty > 999) {
+        showToast('Số lượng phải là số nguyên từ 1 đến 999.', 'error');
         return;
     }
 
     const existingIndex = currentSelectedMaterials.findIndex(m => m.key === key);
     if (existingIndex >= 0) {
+        if (currentSelectedMaterials[existingIndex].qty + qty > 999) {
+            showToast('Mỗi vật liệu tối đa 999 đơn vị.', 'error');
+            return;
+        }
         currentSelectedMaterials[existingIndex].qty += qty;
     } else {
         currentSelectedMaterials.push({ key, label, qty });
@@ -1070,12 +1051,16 @@ $('submitProjectBtn').addEventListener('click', async () => {
     const name = $('projectName').value.trim();
     const description = $('projectDescription').value.trim();
     const difficulty = $('projectDifficulty').value;
-    const time = parseInt($('projectTime').value, 10) || 30;
+    const time = Number($('projectTime').value);
     const field = $('projectField').value;
     const materialsOther = $('projectMaterialsOther').value.trim();
 
     if (!name || !description) {
         showToast('Vui lòng điền đầy đủ tên và mô tả dự án!', 'error');
+        return;
+    }
+    if (!Number.isInteger(time) || time < 1 || time > 600 || name.length > 160 || description.length > 4000) {
+        showToast('Kiểm tra độ dài tên, mô tả và thời gian dự án (1–600 phút).', 'error');
         return;
     }
 
@@ -1090,15 +1075,15 @@ $('submitProjectBtn').addEventListener('click', async () => {
     }
 
     const stepDivs = Array.from($('projectStepsContainer').querySelectorAll('.form-section.step-card'));
-    if (stepDivs.length === 0) {
-        showToast('Vui lòng thêm ít nhất 1 bước thực hiện!', 'error');
+    if (stepDivs.length < 1 || stepDivs.length > 20) {
+        showToast('Dự án cần từ 1 đến 20 bước.', 'error');
         return;
     }
 
     for (let i = 0; i < stepDivs.length; i++) {
         const desc = stepDivs[i].querySelector('textarea').value.trim();
-        if (!desc) {
-            showToast(`Vui lòng nhập mô tả cho bước ${i + 1}!`, 'error');
+        if (!desc || desc.length > 2000) {
+            showToast(`Bước ${i + 1} cần mô tả từ 1 đến 2.000 ký tự.`, 'error');
             return;
         }
     }
@@ -1108,15 +1093,18 @@ $('submitProjectBtn').addEventListener('click', async () => {
     btn.innerHTML = '<i class="ri-loader-4-line"></i> Đang tải ảnh bìa...';
 
     try {
-        const thumbnailUrl = await uploadToImgBB(thumbnailFile);
+        const thumbnailUrl = await AI4G.encodePhoto(thumbnailFile);
 
         btn.innerHTML = '<i class="ri-loader-4-line"></i> Đang tải ảnh các bước...';
         const steps = [];
+        const imageCount = stepDivs.filter(step => step._stepFile).length;
         for (let i = 0; i < stepDivs.length; i++) {
             const desc = stepDivs[i].querySelector('textarea').value.trim();
             let imgUrl = '';
             if (stepDivs[i]._stepFile) {
-                imgUrl = await uploadToImgBB(stepDivs[i]._stepFile);
+                imgUrl = await AI4G.encodePhoto(stepDivs[i]._stepFile, {
+                    maxChars: Math.floor(520_000 / imageCount)
+                });
             }
             steps.push({
                 order: i + 1,
@@ -1161,7 +1149,7 @@ $('submitProjectBtn').addEventListener('click', async () => {
             author_id: currentUser?.uid || 'admin',
             author_name: 'AI 4 Green',
             author_avatar: currentUser?.photoURL || '',
-            created_at: Date.now(),
+            created_at: serverTimestamp(),
             likes: [],
             executions: 0
         });
@@ -1192,23 +1180,6 @@ $('submitProjectBtn').addEventListener('click', async () => {
         btn.innerHTML = '<i class="ri-send-plane-fill"></i> Đăng dự án';
     }
 });
-
-async function uploadToImgBB(file) {
-    const formData = new FormData();
-    formData.append('image', file);
-
-    const response = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, {
-        method: 'POST',
-        body: formData
-    });
-
-    const result = await response.json();
-    if (!result.success) {
-        throw new Error('Upload ảnh thất bại');
-    }
-
-    return result.data.url;
-}
 
 // ============================================================
 // UTILITY FUNCTIONS

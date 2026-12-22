@@ -7,7 +7,7 @@ rules_version = '2';
 //  • XP, coin, vật phẩm mascot, lượt "đã làm" (executions) CHỈ backend được ghi
 //    (backend dùng Firebase Admin SDK nên bỏ qua rules). Client không tự cộng được.
 //  • Người dùng chỉ sửa được hồ sơ của chính mình, và chỉ các field hồ sơ.
-//  • Bài viết: ai cũng đọc; chỉ tác giả/admin sửa nội dung; người khác chỉ được bấm like.
+//  • Bài đã duyệt được công khai. Bài chờ duyệt chỉ tác giả và admin đọc được.
 //  • Tích xanh (is_verified) và bài "system" chỉ admin tạo.
 //
 // Deploy:  firebase deploy --only firestore:rules
@@ -20,10 +20,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function verified() {
+      return signedIn() && request.auth.token.get('email_verified', false) == true;
+    }
+
     function isAdmin() {
-      return signedIn()
-        && request.auth.token.email_verified == true
-        && request.auth.token.email in ['doducquyetlop5a@gmail.com'];
+      return verified()
+        && request.auth.token.get('email', '') in ['doducquyetlop5a@gmail.com'];
     }
 
     function isSelf(uid) {
@@ -42,11 +45,14 @@ service cloud.firestore {
 
     // Like/bỏ like: chỉ thêm hoặc bớt đúng uid của mình trong mảng likes
     function isLikeToggle() {
-      let before = resource.data.get('likes', []).toSet();
-      let after = request.resource.data.get('likes', []).toSet();
+      let raw = resource.data.get('likes', []);
+      let before = raw is list ? raw.toSet() : [].toSet();
+      let after = request.resource.data.likes.toSet();
       let me = [request.auth.uid].toSet();
-      return signedIn()
+      return verified()
+        && resource.data.status == 'approved'
         && onlyChanges(['likes'])
+        && request.resource.data.likes.size() == after.size()
         && ((after.difference(before) == me && before.difference(after).size() == 0)
             || (before.difference(after) == me && after.difference(before).size() == 0));
     }
@@ -56,28 +62,28 @@ service cloud.firestore {
     // không ghi giờ tương lai để ghim bài / nhận thưởng mãi
     function isValidNewPost() {
       let d = request.resource.data;
-      return signedIn()
+      return verified()
         && d.author_id == request.auth.uid
+        && d.created_at == request.time
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 160
+        && d.summary is string && d.summary.size() <= 4000
         && d.get('likes', []).size() == 0
         && d.get('executions', 0) == 0
         && (isAdmin() || (d.get('is_verified', false) == false && d.get('type', '') != 'system'
-            && d.get('created_at', null) == request.time));
+            && d.status == 'pending'
+            && !d.keys().hasAny(['approved_by', 'rejected_by', 'approved_at', 'rejected_at'])));
     }
 
-    // Tác giả sửa bài của mình nhưng không được đụng vào các field "thống kê/phân quyền"
-    function isAuthorEdit() {
-      return signedIn()
-        && resource.data.author_id == request.auth.uid
-        && !request.resource.data.diff(resource.data).affectedKeys()
-            .hasAny(['author_id', 'likes', 'executions', 'is_verified', 'type',
-                     'status', 'approved_by', 'rejected_by', 'created_at']);
+    function canReadPost() {
+      return isAdmin() || (signedIn() && resource.data.author_id == request.auth.uid)
+        || resource.data.status == 'approved';
     }
 
     // =========================
     // USERS
     // =========================
     match /users/{userId} {
-      allow read: if signedIn();
+      allow read: if isAdmin() || isSelf(userId);
 
       // Tạo hồ sơ lần đầu: chỉ field hồ sơ (không tự set xp/coins)
       allow create: if isSelf(userId)
@@ -102,9 +108,9 @@ service cloud.firestore {
     // POSTS (bài chia sẻ nhanh)
     // =========================
     match /posts/{postId} {
-      allow read: if true;
+      allow read: if canReadPost();
       allow create: if isValidNewPost();
-      allow update: if isAdmin() || isAuthorEdit() || isLikeToggle();
+      allow update: if isAdmin() || isLikeToggle();
       allow delete: if isAdmin() || (signedIn() && resource.data.author_id == request.auth.uid);
     }
 
@@ -112,9 +118,9 @@ service cloud.firestore {
     // PROJECTS (dự án tái chế)
     // =========================
     match /projects/{projectId} {
-      allow read: if true;
+      allow read: if canReadPost();
       allow create: if isValidNewPost();
-      allow update: if isAdmin() || isAuthorEdit() || isLikeToggle();
+      allow update: if isAdmin() || isLikeToggle();
       allow delete: if isAdmin() || (signedIn() && resource.data.author_id == request.auth.uid);
     }
 
@@ -145,10 +151,23 @@ service cloud.firestore {
     // LESSON_PROJECTS (dự án giáo án đầy đủ)
     // =========================
     match /lesson_projects/{projectId} {
-      allow read, update, delete: if isAdmin()
+      allow read, delete: if isAdmin()
         || (signedIn() && resource.data.get('authorId', '') == request.auth.uid);
+      allow update: if isAdmin()
+        || (isSelf(resource.data.authorId) && request.resource.data.authorId == resource.data.authorId);
       allow create: if isAdmin()
         || (signedIn() && request.resource.data.get('authorId', '') == request.auth.uid);
+
+      match /grades/{gradeId} {
+        function projectPath() {
+          return /databases/$(database)/documents/lesson_projects/$(projectId);
+        }
+
+        allow read, delete: if isAdmin()
+          || (signedIn() && get(projectPath()).data.authorId == request.auth.uid);
+        allow create, update: if isAdmin()
+          || (signedIn() && getAfter(projectPath()).data.authorId == request.auth.uid);
+      }
     }
 
     // =========================

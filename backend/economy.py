@@ -3,7 +3,6 @@ Kinh tế XP + Green Coin, cửa hàng mascot Greenie, giao dịch Firestore và
 
 Muốn chỉnh số coin thưởng hoặc danh mục/giá đồ Greenie → sửa ngay mục 1 & 2 ở đầu file này.
 """
-import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Literal, Optional
@@ -12,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 import config
-from firebase_auth import CurrentUser, get_db, get_doc, profile_defaults, require_user
+from firebase_auth import CurrentUser, get_db, get_doc, profile_defaults, require_user, require_verified_user
 
 # ---------------------------------------------------------------------------
 # 1) LUẬT THƯỞNG XP & GREEN COIN
@@ -245,6 +244,10 @@ def grant_reward(user: CurrentUser, action: str, event_key: str, project_id: Opt
     def run(txn):
         user_snap = user_ref.get(transaction=txn)
         event_snap = event_ref.get(transaction=txn)
+        if project_ref is not None:
+            project = project_ref.get(transaction=txn).to_dict()
+            if not project or project.get("status") != "approved":
+                raise HTTPException(404, "Không tìm thấy dự án.")
         data = user_snap.to_dict() or {}
 
         if event_snap.exists:
@@ -265,6 +268,8 @@ def grant_reward(user: CurrentUser, action: str, event_key: str, project_id: Opt
             txn.update(project_ref, {"executions": firestore.Increment(1)})
 
         merged = {**data, **{k: v for k, v in updates.items() if k in ("xp", "coins")}}
+        if project_id:
+            merged["completedProjects"] = [*(data.get("completedProjects") or []), project_id]
         return {
             "granted": True,
             "xp_gained": rule.xp,
@@ -287,8 +292,11 @@ def _shop_txn(user: CurrentUser, compute):
 
     @firestore.transactional
     def run(txn):
-        data = user_ref.get(transaction=txn).to_dict() or {}
+        snap = user_ref.get(transaction=txn)
+        data = snap.to_dict() or {}
         updates = compute(data)
+        if not snap.exists:
+            updates = {**profile_defaults(user), **updates}
         txn.set(user_ref, updates, merge=True)
         return public_state({**data, **updates})
 
@@ -303,25 +311,20 @@ def _shop_txn(user: CurrentUser, compute):
 # ---------------------------------------------------------------------------
 rewards_router = APIRouter(prefix="/api", tags=["rewards"])
 shop_router = APIRouter(prefix="/api/shop", tags=["shop"])
-POST_FRESH_SECONDS = 15 * 60
-
-
-def _created_seconds(value) -> float:
-    if isinstance(value, (int, float)):
-        return value / 1000
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return 0
-    if hasattr(value, "timestamp"):
-        return value.timestamp()
-    return 0
-
-
 @rewards_router.get("/me")
 def api_me(user: CurrentUser = Depends(require_user)):
     return get_state(user)
+
+
+@rewards_router.get("/leaderboard")
+def api_leaderboard(user: CurrentUser = Depends(require_user)):
+    from firebase_admin import firestore
+
+    users = get_db().collection("users").order_by("xp", direction=firestore.Query.DESCENDING).limit(5).stream()
+    return {"entries": [
+        {"name": str(data.get("displayName") or "Người dùng")[:60], "xp": int(data["xp"])}
+        for data in (snap.to_dict() for snap in users) if isinstance(data.get("xp"), (int, float))
+    ]}
 
 
 AVATAR_KINDS = ("google", "mbti")
@@ -358,17 +361,28 @@ class SavedBody(BaseModel):
 def api_set_saved(body: SavedBody, user: CurrentUser = Depends(require_user)):
     from firebase_admin import firestore
 
-    data = get_doc("users", user.uid) or {}
-    saved = data.get("savedProjects") or []
-    if body.saved and len(saved) >= MAX_SAVED and body.project_id not in saved:
-        raise HTTPException(400, f"Thư viện đã đủ {MAX_SAVED} dự án.")
-    op = firestore.ArrayUnion if body.saved else firestore.ArrayRemove
-    get_db().collection("users").document(user.uid).set({"savedProjects": op([body.project_id])}, merge=True)
-    return {"saved": [p for p in saved if p != body.project_id] + ([body.project_id] if body.saved else [])}
+    db = get_db()
+    ref = db.collection("users").document(user.uid)
+
+    @firestore.transactional
+    def save(txn):
+        snap = ref.get(transaction=txn)
+        saved = (snap.to_dict() or {}).get("savedProjects") or []
+        if body.saved and body.project_id not in saved:
+            if len(saved) >= MAX_SAVED:
+                raise HTTPException(400, f"Thư viện đã đủ {MAX_SAVED} dự án.")
+            saved = [*saved, body.project_id]
+        elif not body.saved:
+            saved = [p for p in saved if p != body.project_id]
+        defaults = {} if snap.exists else profile_defaults(user)
+        txn.set(ref, {**defaults, "savedProjects": saved}, merge=True)
+        return {"saved": saved}
+
+    return save(db.transaction())
 
 
 @rewards_router.post("/rewards/daily-login")
-def api_daily_login(user: CurrentUser = Depends(require_user)):
+def api_daily_login(user: CurrentUser = Depends(require_verified_user)):
     welcome = grant_reward(user, "welcome", "welcome")
     daily = grant_reward(user, "daily_login", f"daily_login:{today_str()}")
     return {"welcome": welcome, "daily": daily, "state": daily["state"]}
@@ -376,30 +390,29 @@ def api_daily_login(user: CurrentUser = Depends(require_user)):
 
 class PostReward(BaseModel):
     collection: Literal["posts", "projects"]
-    id: str
+    id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 @rewards_router.post("/rewards/post")
-def api_reward_post(body: PostReward, user: CurrentUser = Depends(require_user)):
+def api_reward_post(body: PostReward, user: CurrentUser = Depends(require_verified_user)):
     doc = get_doc(body.collection, body.id)
     if not doc:
         raise HTTPException(404, "Không tìm thấy bài viết.")
     if doc.get("author_id") != user.uid:
         raise HTTPException(403, "Bài viết không phải của bạn.")
-    age = time.time() - _created_seconds(doc.get("created_at"))
-    if not -60 <= age <= POST_FRESH_SECONDS:  # cho lệch đồng hồ 1 phút
-        raise HTTPException(400, "Chỉ nhận thưởng cho bài vừa đăng.")
+    if doc.get("status") != "approved":
+        raise HTTPException(400, "Bài cần được duyệt trước khi nhận thưởng.")
     action = "project_post" if body.collection == "projects" else "quick_post"
     return grant_reward(user, action, f"{action}:{body.id}")
 
 
 class LessonReward(BaseModel):
     collection: Literal["lessons", "lesson_projects"]
-    id: str
+    id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 @rewards_router.post("/rewards/lesson")
-def api_reward_lesson(body: LessonReward, user: CurrentUser = Depends(require_user)):
+def api_reward_lesson(body: LessonReward, user: CurrentUser = Depends(require_verified_user)):
     doc = get_doc(body.collection, body.id)
     if not doc:
         raise HTTPException(404, "Không tìm thấy giáo án.")
@@ -409,9 +422,7 @@ def api_reward_lesson(body: LessonReward, user: CurrentUser = Depends(require_us
 
 
 @rewards_router.post("/projects/{project_id}/complete")
-def api_complete_project(project_id: str, user: CurrentUser = Depends(require_user)):
-    if not get_doc("projects", project_id):
-        raise HTTPException(404, "Không tìm thấy dự án.")
+def api_complete_project(project_id: str, user: CurrentUser = Depends(require_verified_user)):
     return grant_reward(user, "project_completed", f"project_completed:{project_id}", project_id=project_id)
 
 

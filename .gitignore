@@ -6,12 +6,15 @@
 __pycache__/
 *.pyc
 .venv/
+.venv-*/
 .pytest_cache/
 
 # Node / Firebase
 node_modules/
 firebase-debug.log
 firestore-debug.log
+playwright-report/
+test-results/
 
 # Hệ điều hành / editor
 .DS_Store

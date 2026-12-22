@@ -1,0 +1,48 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "projects",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "projects",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "difficulty", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "posts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "posts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "tags", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "projects", "fieldPath": "image_url", "indexes": [] },
+    { "collectionGroup": "projects", "fieldPath": "steps", "indexes": [] },
+    { "collectionGroup": "posts", "fieldPath": "image_url", "indexes": [] },
+    { "collectionGroup": "users", "fieldPath": "coverPhotoURL", "indexes": [] },
+    { "collectionGroup": "lesson_projects", "fieldPath": "lessonPlan", "indexes": [] },
+    { "collectionGroup": "lesson_projects", "fieldPath": "worksheet", "indexes": [] },
+    { "collectionGroup": "grades", "fieldPath": "imageUrl", "indexes": [] },
+    { "collectionGroup": "grades", "fieldPath": "htmlFeedback", "indexes": [] }
+  ]
+}

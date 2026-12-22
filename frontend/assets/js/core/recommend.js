@@ -43,7 +43,14 @@
   const beta = (a, b, rand) => { const x = gamma(a, rand); return x / (x + gamma(b, rand)); };
 
   function load(store) {
-    try { return JSON.parse(store.getItem(KEY)) || {}; } catch (_) { return {}; }
+    try {
+      const parsed = JSON.parse(store.getItem(KEY));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      return Object.fromEntries(Object.entries(parsed).filter(([, pair]) =>
+        Array.isArray(pair) && pair.length === 2 && pair.every(value => Number.isFinite(value) && value >= 1 && value <= CAP)));
+    } catch (_) {
+      return {};
+    }
   }
 
   function makeTaste(store, rand) {
@@ -124,5 +131,6 @@
   }
 
   AI4G.recommend = { rank, fit, features, makeTaste, beta };
-  AI4G.taste = root.localStorage ? makeTaste(root.localStorage, Math.random) : null;
+  try { AI4G.taste = root.localStorage ? makeTaste(root.localStorage, Math.random) : null; }
+  catch (_) { AI4G.taste = null; }
 })(typeof window !== "undefined" ? window : globalThis);

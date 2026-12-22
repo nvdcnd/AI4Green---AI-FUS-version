@@ -1,6 +1,6 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, collection, query, getDocs, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getFirestore, collection, query, getDocs, limit, orderBy, where } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 // Tiện ích dùng chung (assets/js/core/api.js)
 const { api, escapeHtml: esc, safeUrl, showReward, normalizeMaterialKey, normalizeProject, MATERIAL_MAP: MATERIAL_VI_MAP, catalog, recommend, taste } = window.AI4G;
@@ -10,7 +10,6 @@ const { api, escapeHtml: esc, safeUrl, showReward, normalizeMaterialKey, normali
 // =============================
 const CONFIG = {
     // Địa chỉ backend sửa trong assets/js/core/config.js
-    COMPRESSION: { maxWidth: 1024, quality: 0.7 },
     // Đường dẫn từ /detect sang /community
     COMMUNITY_URL: "../community/index.html",
 
@@ -146,21 +145,6 @@ function setStatus(type, text) {
     }
 }
 
-function compressImage(file) {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader(); reader.readAsDataURL(file);
-        reader.onload = (e) => {
-            const img = new Image(); img.src = e.target.result;
-            img.onload = () => {
-                let w = img.width, h = img.height;
-                if (w > CONFIG.COMPRESSION.maxWidth) { h = Math.round((h * CONFIG.COMPRESSION.maxWidth) / w); w = CONFIG.COMPRESSION.maxWidth; }
-                const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
-                const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, w, h);
-                canvas.toBlob((blob) => resolve(new File([blob], file.name, { type: "image/jpeg" })), 'image/jpeg', CONFIG.COMPRESSION.quality);
-            };
-        }; reader.onerror = reject;
-    });
-}
 
 // =============================
 // 3. LOGIC XỬ LÝ VẬT LIỆU (CORE)
@@ -172,16 +156,30 @@ function processDetectData(data) {
     state.manualInputNeeded = {};
 
     const items = data.items || [];
+    const hazards = new Set(data.hazards || []);
     items.forEach(item => {
         const key = normalizeKey(item.name);
-        const label = item.label || MATERIAL_VI_MAP[key] || item.name;
+        if (Object.hasOwn(AI4G.HAZARDOUS_MATERIALS, key)) hazards.add(key);
+        if (hazards.has(key) || !Object.hasOwn(MATERIAL_VI_MAP, key) || key === 'other') return;
+        const label = MATERIAL_VI_MAP[key];
         const qty = item.quantity;
         const isManual = item.manual_input_required;
 
         state.materialLabels[key] = label;
         state.manualInputNeeded[key] = isManual;
-        state.materialCounts[key] = (isManual || qty <= 0) ? 0 : qty;
+        state.materialCounts[key] = (state.materialCounts[key] || 0) + (isManual ? 0 : Math.max(0, Number(qty) || 0));
     });
+    const notice = document.getElementById("scanHazards");
+    const names = Array.from(hazards, key => AI4G.HAZARDOUS_MATERIALS[key]).filter(Boolean);
+    notice.hidden = names.length === 0;
+    notice.textContent = names.length
+        ? `Có thể có ${names.join(", ")} trong ảnh. Hãy nhờ người lớn xử lý và không dùng các vật này để thực hành.`
+        : "";
+    const preview = document.getElementById("scanPreview");
+    const image = safeUrl(data.image);
+    if (image) preview.src = image;
+    else preview.removeAttribute("src");
+    preview.hidden = !image;
 }
 
 // Hàm cập nhật số lượng và tự động render lại
@@ -298,13 +296,14 @@ async function fetchAllProjectsFromFirebase() {
         dom.display.projectSummary.textContent = "Đang kết nối...";
 
         // Query from projects collection (public read for approved projects)
-        const q = query(collection(db, "projects"), limit(100));
+        const q = query(collection(db, "projects"), where("status", "==", "approved"),
+            orderBy("created_at", "desc"), limit(100));
         const querySnapshot = await getDocs(q);
         const projects = [];
 
         querySnapshot.forEach((docSnap) => {
             const norm = normalizeProject(docSnap.id, docSnap.data());
-            if (norm.status === 'rejected') return;
+            if (norm.status !== 'approved') return;
             const tag = catalog.get(norm.id);
 
             projects.push({
@@ -339,7 +338,7 @@ async function fetchAllProjectsFromFirebase() {
 
 // Initialize manual material selector (independent of projects)
 function initManualMaterialSelector() {
-    const sortedMaterials = Object.entries(MATERIAL_VI_MAP).sort((a, b) => a[1].localeCompare(b[1]));
+    const sortedMaterials = AI4G.MATERIALS.map(({ key, label }) => [key, label]).sort((a, b) => a[1].localeCompare(b[1], "vi"));
     if (dom.inputs.manualSelect) {
         dom.inputs.manualSelect.innerHTML = `<option value="">-- Chọn vật liệu --</option>` + sortedMaterials.map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
     }
@@ -519,7 +518,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     initManualMaterialSelector();
 
     // Fetch projects directly from public collection (no auth needed)
-    await fetchAllProjectsFromFirebase();
+    fetchAllProjectsFromFirebase();
 
     // Get dropZone element
     const dropZone = document.getElementById('dropZone');
@@ -562,12 +561,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // File input change handler
     function handleFileSelect(file) {
-        if (file && file.type.startsWith('image/')) {
+        if (file && /^image\/(jpeg|png|webp|gif)$/i.test(file.type) && file.size <= 10 * 1024 * 1024) {
             state.selectedFile = file;
             dom.buttons.detect.disabled = false;
             setStatus("ready", `Đã chọn: ${file.name}`);
         } else {
-            toast.error("Lỗi", "Vui lòng chọn file ảnh (JPG, PNG, WEBP)");
+            state.selectedFile = null;
+            dom.buttons.detect.disabled = true;
+            setStatus("error", "Chưa chọn ảnh hợp lệ");
+            toast.error("Ảnh chưa hợp lệ", "Chọn ảnh JPEG, PNG, WebP hoặc GIF tối đa 10 MB.");
         }
     }
 
@@ -587,29 +589,27 @@ document.addEventListener("DOMContentLoaded", async () => {
         btn.innerHTML = `<i class="ri-loader-4-line animate-spin mr-2"></i> Đang nhận diện...`;
 
         try {
-            const compressed = await compressImage(state.selectedFile);
-
-            const data = await api.predict(compressed, currentUser);
+            const file = state.selectedFile;
+            const photo = await AI4G.encodePhoto(file, { maxChars: 2_000_000, maxSide: 1280 });
+            const payload = await (await fetch(photo)).blob();
+            const data = await api.predict(payload, currentUser);
+            if (file !== state.selectedFile) return;
             if (data.scans_left != null) toast.info(`Còn ${data.scans_left} lượt quét miễn phí hôm nay`);
-
-            // Check for safety block after successful JSON parse
-            if (data.error === "SAFETY_BLOCKED") {
-                toast.error("Lỗi an toàn", "Hình ảnh vi phạm quy tắc an toàn. Vui lòng chọn ảnh khác.");
-                btn.disabled = false;
-                btn.innerHTML = "Thử lại";
-                return;
-            }
 
             processDetectData(data);
             renderMaterialTable();
             setStatus("success", "Nhận diện hoàn tất!");
-            setTimeout(() => { switchScreen('dashboard'); btn.disabled = false; btn.innerHTML = "Phân tích ngay"; }, 600);
+            switchScreen('dashboard');
+            if (!Object.keys(state.materialCounts).length) {
+                toast.info("Chưa nhận diện được vật liệu phù hợp", "Hãy thử ảnh rõ hơn hoặc dùng mục Thêm thủ công.");
+            }
         } catch (e) {
             console.error("Detection Error:", e);
             if (!(await window.AI4G.askLogin(e, "Hết lượt quét hôm nay")))
                 toast.error("Lỗi kết nối", `Không thể kết nối Server AI: ${e.message}`);
-            btn.disabled = false;
-            btn.innerHTML = "Thử lại";
+        } finally {
+            btn.disabled = !state.selectedFile;
+            btn.innerHTML = "Phân tích ngay";
         }
     });
 
@@ -634,7 +634,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // Add thủ công
     dom.buttons.manualAdd.addEventListener("click", () => {
-        const k = dom.inputs.manualSelect.value, q = parseInt(dom.inputs.manualQty.value) || 1;
+        const k = dom.inputs.manualSelect.value, q = Number(dom.inputs.manualQty.value);
+        if (!Number.isInteger(q) || q < 1 || q > 999) {
+            return toast.warning("Số lượng chưa hợp lệ", "Nhập số nguyên từ 1 đến 999.");
+        }
         if (k) {
             state.materialCounts[k] = (state.materialCounts[k] || 0) + q;
             state.materialLabels[k] = MATERIAL_VI_MAP[k];

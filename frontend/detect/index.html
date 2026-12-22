@@ -118,7 +118,7 @@
               <i class="ri-search-eye-line"></i>
               <span>Phân tích</span>
             </button>
-            <input id="fileInput" type="file" accept="image/*" class="hidden" />
+            <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden" />
           </div>
 
           <!-- Status - Simple -->
@@ -195,6 +195,9 @@
           </button>
         </div>
 
+        <p id="scanHazards" role="status" hidden class="mb-4 rounded-xl bg-amber-50 p-4 font-semibold text-amber-900"></p>
+        <p class="mb-4 text-sm text-slate-600">Ảnh quét chỉ giúp gợi ý vật liệu. Hãy nhờ người lớn xử lý pin, bóng đèn và thủy tinh.</p>
+        <img id="scanPreview" hidden alt="Vị trí các vật thể AI đã nhận diện" class="mb-5 mx-auto max-h-80 max-w-full rounded-2xl">
         <div class="mb-4">
           <h3 class="font-bold text-slate-700 mb-4 flex items-center gap-2 text-lg">
             <i class="ri-file-list-3-line text-blue-500"></i> Danh sách vật liệu tìm thấy

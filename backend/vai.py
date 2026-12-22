@@ -28,7 +28,7 @@ def chat(prompt: str, system: str = "", max_tokens: int = 9000, timeout: int = 1
             json={"model": config.VAI_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": temperature,
                   # không ép JSON thì VAI hay viết JSON lỗi (nháy đơn, nháy cong, \" thừa)
                   **({"response_format": {"type": "json_object"}} if json_mode else {})},
-            timeout=timeout,
+            timeout=(5, timeout),
         )
     except requests.RequestException as e:
         raise VaiError(f"Không gọi được VAI: {type(e).__name__}") from e
@@ -37,7 +37,7 @@ def chat(prompt: str, system: str = "", max_tokens: int = 9000, timeout: int = 1
     try:
         choice = r.json()["choices"][0]
         text = (choice["message"].get("content") or "").strip()
-    except (ValueError, KeyError, IndexError) as e:
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
         raise VaiError("VAI trả về sai định dạng") from e
     if not text:
         raise VaiError("VAI trả về rỗng" + (" (hết độ dài)" if choice.get("finish_reason") == "length" else ""))

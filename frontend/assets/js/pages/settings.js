@@ -2,8 +2,8 @@
  * Trang Cài đặt: tên, câu giới thiệu, ảnh đại diện (Greenie theo tính cách hoặc ảnh Google),
  * lớp học (vào lớp bằng mã, quản lý lớp của mình), xoá dữ liệu gợi ý, đăng xuất. Lưu qua POST /api/me/profile.
  */
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const AI4G = window.AI4G;
 const auth = getAuth(initializeApp(AI4G.config.firebase));
@@ -30,11 +30,30 @@ function render(user) {
 async function loadClasses(user) {
   try {
     const r = await AI4G.api.classes(user);
-    $("joined").innerHTML = r.joined.map((c) => `<span class="acc-chip"><i class="ri-team-line"></i> ${AI4G.escapeHtml(c.name)}${c.owner_name ? ` · ${AI4G.escapeHtml(c.owner_name)}` : ""}</span>`).join("")
+    if (auth.currentUser?.uid !== user.uid) return;
+    $("joined").innerHTML = r.joined.map((c) => `<span class="acc-chip"><i class="ri-team-line"></i> ${AI4G.escapeHtml(c.name)}${c.owner_name ? ` · ${AI4G.escapeHtml(c.owner_name)}` : ""}
+      <button type="button" class="cls-x" data-leave="${AI4G.escapeHtml(c.id)}" aria-label="Rời lớp ${AI4G.escapeHtml(c.name)}"><i class="ri-logout-box-r-line"></i></button></span>`).join("")
       || `<p class="acc-muted">Chưa vào lớp nào.</p>`;
-  } catch (_) { /* máy chủ tạm lỗi: vẫn cho nhập mã */ }
+  } catch {
+    if (auth.currentUser?.uid === user.uid) $("joined").textContent = "Chưa tải được danh sách lớp.";
+  }
 }
 
+$("joined").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-leave]");
+  const user = auth.currentUser;
+  if (!button || !user) return;
+  if (!(await AI4G.confirm({ title: "Rời lớp học?", message: "Em có thể tham gia lại bằng mã lớp.", confirmText: "Rời lớp" }))) return;
+  button.disabled = true;
+  try {
+    await AI4G.api.leaveClass(user, button.dataset.leave);
+    await loadClasses(user);
+  } catch (err) {
+    AI4G.toast.error("Chưa rời được lớp", err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
 $("joinForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const code = $("joinCode").value.trim().toUpperCase();
