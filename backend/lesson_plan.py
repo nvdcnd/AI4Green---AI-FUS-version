@@ -18,8 +18,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 import config
-from firebase_auth import CurrentUser, require_user
-from gemini_ai import GeminiError, _rate_limit, generate, parse_json_loose
+from firebase_auth import CurrentUser, require_verified_user
+from gemini_ai import AI_UNAVAILABLE, GeminiError, _rate_limit, generate, parse_json_loose
 from gemini_ai import enabled as gemini_enabled
 import vai
 from vai import VaiError
@@ -35,15 +35,18 @@ def _vai_parse(text: str):
             data = parse_json_loose(data)
     except Exception:
         return None
-    if not isinstance(data, dict) or any(not re.fullmatch(r"[a-z_]+", k) for k in data):
-        return None
-    return data
+    def valid_keys(value):
+        if isinstance(value, dict):
+            return all(re.fullmatch(r"[a-z_]+", k) and valid_keys(v) for k, v in value.items())
+        if isinstance(value, list):
+            return all(valid_keys(v) for v in value)
+        return True
+
+    return data if isinstance(data, dict) and valid_keys(data) else None
 
 
 def vai_json(text: str):
-    """Đọc JSON từ VAI. Trả None nếu chữ bị hỏng (mã \\u, khoá có tab) để chuyển sang Gemini."""
-    if re.search(r"\\u[0-9a-fA-F]{4}", text) or re.search(r'"\s*\\t', text):
-        return None
+    """Chấp nhận Unicode JSON hợp lệ và một số định dạng VAI bọc thừa dấu nháy."""
     # VAI hay thêm \" thừa: {\"title\": ...} hoặc "\"title\"" → sửa rồi đọc lại
     return _vai_parse(text) or _vai_parse(text.replace('"\\"', '"').replace('\\""', '"').replace('\\"', '"'))
 
@@ -218,12 +221,12 @@ router = APIRouter(prefix="/api/ai", tags=["ai"])
 
 
 @router.post("/lesson")
-def api_lesson(body: LessonBody, user: CurrentUser = Depends(require_user)):
+def api_lesson(body: LessonBody, user: CurrentUser = Depends(require_verified_user)):
     _rate_limit(user.uid)  # giáo viên dùng miễn phí, không giới hạn số giáo án; chỉ chặn spam theo giờ
     try:
         data, engine = ask_ai(build_prompt(body))
     except (GeminiError, VaiError) as e:
-        raise HTTPException(502, f"AI đang bận hoặc lỗi: {e}")
+        raise HTTPException(502, AI_UNAVAILABLE) from e
     return {**render(body, data), "engine": engine}
 
 
@@ -231,7 +234,7 @@ def ask_ai(prompt: str):
     """Ưu tiên VAI (hiểu tiếng Việt tốt); VAI lỗi hoặc chưa cấu hình thì dùng Gemini."""
     if vai.enabled():
         try:
-            data = vai_json(vai.chat(prompt, system=VAI_SYSTEM, json_mode=True))
+            data = vai_json(vai.chat(prompt, system=VAI_SYSTEM, json_mode=True, timeout=70))
             if data is not None:
                 return data, "vai"
             print("[lesson] VAI trả về JSON hỏng, chuyển sang Gemini")
@@ -241,7 +244,7 @@ def ask_ai(prompt: str):
             print(f"[lesson] VAI lỗi: {e}, chuyển sang Gemini")
             if not gemini_enabled():
                 raise
-    text = generate([{"text": prompt}], config.GEMINI_LESSON_MODEL, json_mode=True, timeout=150)
+    text = generate([{"text": prompt}], config.GEMINI_LESSON_MODEL, json_mode=True, timeout=85, max_output_tokens=12_000)
     data = parse_json_loose(text)
     if not isinstance(data, dict):
         raise GeminiError("AI trả về sai định dạng")
@@ -268,27 +271,30 @@ class ExtraBody(BaseModel):
 
 
 def render_extra(kind: str, d: dict) -> str:
+    def items(value, limit):
+        return value[:limit] if isinstance(value, list) else []
+
     title = EXTRAS[kind][0]
     out = [f"<h3>{escape(title)}</h3>"]
     if kind == "rubric":
         out.append("<table class='lp-table' border='1' cellpadding='6' style='border-collapse:collapse;width:100%'>"
                    "<tr><th>Tiêu chí</th><th>Tốt</th><th>Đạt</th><th>Cần cố gắng</th></tr>")
-        for r in (d.get("rows") or [])[:6]:
+        for r in items(d.get("rows"), 6):
             if isinstance(r, dict):
                 out.append("<tr>" + "".join(f"<td>{escape(_txt(r.get(k)))}</td>" for k in ("criterion", "good", "pass", "retry")) + "</tr>")
         out.append("</table>")
     elif kind == "safety":
-        out.append(_ul((d.get("items") or [])[:8]))
+        out.append(_ul(items(d.get("items"), 8)))
     else:
-        for g in (d.get("groups") or [])[:4]:
+        for g in items(d.get("groups"), 4):
             if isinstance(g, dict):
                 out.append(f"<p><b>{escape(_txt(g.get('level')))}</b></p>")
-                out.append(_ul((g.get("items") or [])[:4]))
+                out.append(_ul(items(g.get("items"), 4)))
     return "".join(out)
 
 
 @router.post("/lesson/extra")
-def api_lesson_extra(body: ExtraBody, user: CurrentUser = Depends(require_user)):
+def api_lesson_extra(body: ExtraBody, user: CurrentUser = Depends(require_verified_user)):
     _rate_limit(user.uid)
     b = body.lesson
     prompt = (f"Bài dạy STEAM tái chế: môn {b.subject}, lớp {b.grade or '?'} ({b.level}), chủ đề: {b.topic or 'tự chọn'}. "
@@ -297,5 +303,5 @@ def api_lesson_extra(body: ExtraBody, user: CurrentUser = Depends(require_user))
     try:
         data, engine = ask_ai(prompt)
     except (GeminiError, VaiError) as e:
-        raise HTTPException(502, f"AI đang bận hoặc lỗi: {e}")
+        raise HTTPException(502, AI_UNAVAILABLE) from e
     return {"html": render_extra(body.kind, data), "engine": engine}

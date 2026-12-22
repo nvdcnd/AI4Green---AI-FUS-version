@@ -7,8 +7,8 @@
  *   - Mua / mặc đồ:    POST /api/shop/buy, /api/shop/equip
  * Hình vẽ mascot:     assets/js/core/mascot.js
  */
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const { config, api, escapeHtml: esc, safeUrl, showReward, Mascot } = window.AI4G;
 const auth = getAuth(initializeApp(config.firebase));

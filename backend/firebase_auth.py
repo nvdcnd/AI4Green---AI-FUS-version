@@ -5,13 +5,16 @@ Frontend gửi header:  Authorization: Bearer <Firebase ID token>
 Backend kiểm tra token bằng Admin SDK → biết chắc uid là ai, không giả mạo được.
 """
 import json
+import logging
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Optional
 
-from fastapi import Header, HTTPException
+from fastapi import Depends, Header, HTTPException
 
 import config
+
+logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
@@ -44,6 +47,7 @@ class CurrentUser:
     email: Optional[str] = None
     name: Optional[str] = None
     picture: Optional[str] = None
+    email_verified: bool = False
 
 
 def profile_defaults(user: CurrentUser) -> dict:
@@ -62,12 +66,13 @@ def profile_defaults(user: CurrentUser) -> dict:
 def verify_token(id_token: str) -> CurrentUser:
     from firebase_admin import auth
 
-    decoded = auth.verify_id_token(id_token, app=_app())
+    decoded = auth.verify_id_token(id_token, app=_app(), check_revoked=True)
     return CurrentUser(
         uid=decoded["uid"],
         email=decoded.get("email"),
         name=decoded.get("name"),
         picture=decoded.get("picture"),
+        email_verified=decoded.get("email_verified") is True,
     )
 
 
@@ -89,22 +94,22 @@ def require_user(authorization: Optional[str] = Header(default=None)) -> Current
     try:
         _check_admin_credentials()
     except FirebaseNotConfigured as e:
-        print(f"[firebase] Chua cau hinh service account: {e}")
+        logger.warning("Không khởi tạo được Firebase Admin")
         raise HTTPException(
             status_code=503,
-            detail="Máy chủ chưa cấu hình Firebase Admin: thiếu hoặc sai file backend/serviceAccount.json.",
-        )
+            detail="Máy chủ chưa sẵn sàng xác thực. Vui lòng thử lại sau.",
+        ) from e
     try:
         return verify_token(authorization.split(" ", 1)[1].strip())
     except Exception as e:
-        msg = str(e)
-        print(f"[firebase] Token bi tu choi: {msg[:200]}")
-        if "audience" in msg or "aud" in msg:
-            raise HTTPException(
-                status_code=401,
-                detail=f"Website và máy chủ đang dùng 2 project Firebase khác nhau (máy chủ: {config.FIREBASE_PROJECT_ID}).",
-            )
-        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Hãy đăng nhập lại.")
+        logger.info("Phiên Firebase bị từ chối (%s)", type(e).__name__)
+        raise HTTPException(401, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Hãy đăng nhập lại.") from e
+
+
+def require_verified_user(user: CurrentUser = Depends(require_user)) -> CurrentUser:
+    if not user.email_verified:
+        raise HTTPException(403, "Vui lòng xác minh email rồi đăng nhập lại.")
+    return user
 
 
 def optional_user(authorization: Optional[str] = Header(default=None)) -> Optional[CurrentUser]:
@@ -112,8 +117,8 @@ def optional_user(authorization: Optional[str] = Header(default=None)) -> Option
     if not authorization or not authorization.lower().startswith("bearer "):
         return None
     try:
-        _check_admin_credentials()
-        return verify_token(authorization.split(" ", 1)[1].strip())
+        user = require_user(authorization)
+        return user if user.email_verified else None
     except Exception:
         return None
 

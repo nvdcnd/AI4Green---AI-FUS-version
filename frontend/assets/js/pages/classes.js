@@ -2,8 +2,8 @@
  * Lớp học: tạo lớp → mã 6 ký tự cho học sinh nhập ở trang Cài đặt,
  * xem XP và số dự án đã hoàn thành của từng em, xoá em khỏi lớp, xoá lớp.
  */
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const AI4G = window.AI4G;
 const esc = AI4G.escapeHtml;
@@ -55,8 +55,13 @@ $("classList").addEventListener("click", async (e) => {
   const card = e.target.closest(".cls");
   const copy = e.target.closest("[data-copy]"), kick = e.target.closest("[data-kick]"), del = e.target.closest("[data-del]");
   if (copy) {
-    await navigator.clipboard.writeText(copy.dataset.copy).catch(() => {});
-    return AI4G.toast.success("Đã chép mã lớp", copy.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(copy.dataset.copy);
+      AI4G.toast.success("Đã chép mã lớp", copy.dataset.copy);
+    } catch {
+      AI4G.toast.warning("Chưa chép được mã lớp", `Bạn có thể nhập lại mã ${copy.dataset.copy}.`);
+    }
+    return;
   }
   if (!card || !(kick || del)) return;
   const c = classes.find((x) => x.id === card.dataset.id);

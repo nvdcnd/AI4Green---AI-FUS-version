@@ -18,6 +18,7 @@
   }
 
   async function request(path, { method = "GET", body, user, formData, timeoutMs = 120000 } = {}) {
+    if (!/^\/(?!\/)[^\\\s]*$/.test(path)) throw new Error("Đường dẫn API không hợp lệ.");
     const headers = { "ngrok-skip-browser-warning": "1" };
     if (user) headers.Authorization = "Bearer " + (await user.getIdToken());
     let payload;
@@ -31,8 +32,12 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res;
+    let data = null;
     try {
       res = await fetch(baseUrl() + path, { method, headers, body: payload, signal: controller.signal });
+      try { data = await res.json(); } catch (err) {
+        if (err.name === "AbortError") throw err;
+      }
     } catch (err) {
       throw new Error(err.name === "AbortError"
         ? "Máy chủ phản hồi quá lâu, vui lòng thử lại."
@@ -41,14 +46,13 @@
       clearTimeout(timer);
     }
 
-    let data = null;
-    try { data = await res.json(); } catch (_) { /* không phải JSON */ }
     if (!res.ok) {
       const msg = (data && data.detail) || `Lỗi máy chủ (${res.status})`;
-      const error = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+      const error = new Error(typeof msg === "string" ? msg : "Thông tin gửi lên chưa hợp lệ.");
       error.status = res.status;
       throw error;
     }
+    if (data === null) throw new Error("Máy chủ trả về dữ liệu không hợp lệ.");
     return data;
   }
 
@@ -65,11 +69,13 @@
     classes: (user) => request("/api/classes", { user }),
     createClass: (user, name) => request("/api/classes", { method: "POST", user, body: { name } }),
     joinClass: (user, code) => request("/api/classes/join", { method: "POST", user, body: { code } }),
+    leaveClass: (user, classId) => request(`/api/classes/${encodeURIComponent(classId)}/membership`, { method: "DELETE", user }),
     removeMember: (user, classId, uid) => request(`/api/classes/${encodeURIComponent(classId)}/members/${encodeURIComponent(uid)}`, { method: "DELETE", user }),
     deleteClass: (user, classId) => request(`/api/classes/${encodeURIComponent(classId)}`, { method: "DELETE", user }),
 
     // --- Hồ sơ / thưởng ---
     me: (user) => request("/api/me", { user }),
+    leaderboard: (user) => request("/api/leaderboard", { user }),
     setProfile: (user, profile) => request("/api/me/profile", { method: "POST", user, body: profile }),
 
     dailyLogin: (user) => request("/api/rewards/daily-login", { method: "POST", user }),
@@ -88,14 +94,8 @@
     personalityResult: (user, answers, applyLook = true) =>
       request("/api/personality/result", { method: "POST", user, body: { answers, apply_look: applyLook } }),
 
-    // --- Gemini (qua backend, key không lộ ra trình duyệt) ---
-    async aiGenerate(user, prompt, { imageBase64 = null, json = false } = {}) {
-      const data = await request("/api/ai/generate", {
-        method: "POST", user, timeoutMs: 180000,
-        body: { prompt, image_base64: imageBase64, json_mode: json },
-      });
-      return data.text;
-    },
+    worksheet: (user, body) => request("/api/ai/worksheet", { method: "POST", user, body }),
+    grade: (user, body) => request("/api/ai/grade", { method: "POST", user, body }),
   };
 
   /** Chống XSS: luôn dùng khi chèn dữ liệu người dùng vào innerHTML. */
@@ -114,7 +114,38 @@
   /** Chỉ cho phép link http(s)/data ảnh hoặc đường dẫn tương đối an toàn, chặn "javascript:". */
   AI4G.safeUrl = function (url) {
     const s = String(url || "").trim();
-    return /^(https?:|data:image\/|\.{0,2}\/)/i.test(s) ? s : "";
+    if (/^data:image\/(?:jpeg|png|webp|gif);base64,[a-z0-9+/]+={0,2}$/i.test(s)) return s;
+    if (/^https?:\/\/[^/\\\s]/i.test(s)) return s;
+    return /^(?:\.{1,2}\/|\/(?!\/))[^\\]*$/.test(s) ? s : "";
+  };
+
+  /** Nén ảnh trong trình duyệt để bài đang chờ duyệt dùng cùng quyền đọc với tài liệu Firestore. */
+  AI4G.encodePhoto = async function (file, { maxChars = 120_000, maxSide = 1200 } = {}) {
+    if (!file || !/^image\/(jpeg|png|webp|gif)$/i.test(file.type) || file.size > 10 * 1024 * 1024) {
+      throw new Error("Vui lòng chọn ảnh JPEG, PNG, WebP hoặc GIF tối đa 10 MB.");
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const originalSide = Math.max(img.naturalWidth, img.naturalHeight);
+      if (!originalSide || !ctx) throw new Error("Không đọc được ảnh.");
+      for (let side = Math.min(originalSide, maxSide); side >= Math.min(192, originalSide); side = Math.floor(side * 0.75)) {
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * side / originalSide));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * side / originalSide));
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const result = canvas.toDataURL("image/jpeg", 0.78);
+        if (result.length <= maxChars && result.startsWith("data:image/jpeg;base64,")) return result;
+      }
+      throw new Error("Ảnh quá lớn sau khi nén. Vui lòng chọn ảnh khác.");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   };
 
   /** Kiểm tra URL chuyển hướng phải cùng origin để chống Open Redirect. */
@@ -162,14 +193,14 @@
     if (!name) return "";
     const k = String(name).trim().toLowerCase().replace(/[\s-]+/g, "_");
     const aliases = AI4G.MATERIAL_ALIASES || {};
-    return aliases[k] || k;
+    return Object.hasOwn(aliases, k) ? aliases[k] : k;
   };
 
   /** Lấy nhãn tiếng Việt của vật liệu từ mã chuẩn. */
   AI4G.materialLabel = function (key) {
     const norm = AI4G.normalizeMaterialKey(key);
     const map = AI4G.MATERIAL_MAP || {};
-    return map[norm] || String(key || "");
+    return Object.hasOwn(map, norm) ? map[norm] : String(key || "");
   };
 
   /**
@@ -179,7 +210,7 @@
   AI4G.normalizeProject = function (id, raw) {
     const d = raw || {};
     const matKeys = [];
-    const matQuantities = {};
+    const matQuantities = Object.create(null);
     const matDisplayFromObjects = [];
 
     // Đọc material_quantities nếu có sẵn
@@ -264,7 +295,7 @@
       materials_display: materialsDisplay,
       steps,
       type,
-      status: String(d.status || "approved"),
+      status: String(d.status || "pending"),
       is_verified: Boolean(d.is_verified || type === "system"),
       author_id: String(d.author_id || (type === "system" ? "admin" : "")),
       author_name: String(d.author_name || (type === "system" ? "AI 4 Green" : "Ẩn danh")),

@@ -17,20 +17,25 @@
     <!-- Loading System -->
     <link rel="stylesheet" href="../assets/css/base/loading.css" />
 
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js" crossorigin="anonymous"
+        integrity="sha384-TtrQp5nveof/QP1+f/OLiEHL3GuOIRyl3IfsGxu5X45VO2vHeT4HRNmQuTR3Ea3w"></script>
 
     <!-- MathJax for Math Formulas -->
     <script src="../assets/js/pages/lesson-mathjax-config.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" crossorigin="anonymous"
+        integrity="sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei"></script>
 
-    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js" crossorigin="anonymous"
+        integrity="sha384-+qAK62g9QN3/svEPVxD7iHwif8nebCQV1sf/iTpd2MAi6+M44jT/dtvLhVKmWuwg"></script>
+    <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth-compat.js" crossorigin="anonymous"
+        integrity="sha384-K+SxO5bp1Ly6lZn4IFTEJfX5qYj0HF1mKtpUWL7YolF8aUpkBaOIiYnzqd8CGtcT"></script>
+    <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore-compat.js" crossorigin="anonymous"
+        integrity="sha384-1D+psA9+eBh0sZb1dZzMtrc8jF+cpBwReO4zJHZjsV8DapiJu8UfYWk9i47mMDeo"></script>
 
     <!-- Cấu hình + DOMPurify + client backend dùng chung -->
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js" crossorigin="anonymous"
+        integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL"></script>
     <script src="../assets/js/core/config.js"></script>
     <script src="../assets/js/core/api.js"></script>
     <script src="../assets/js/core/catalog.js"></script>
@@ -139,7 +144,7 @@
                     <h1>Xưởng giáo án STEAM</h1>
                     <p>Biến vật liệu tái chế thành bài dạy đúng mẫu CV 5512 / 2345 chỉ trong vài phút.</p>
                 </div>
-                <span class="studio-free"><i class="ri-gift-line" aria-hidden="true"></i> Miễn phí cho thầy cô · không giới hạn</span>
+                <span class="studio-free"><i class="ri-gift-line" aria-hidden="true"></i> Miễn phí cho thầy cô</span>
             </div>
 
             <!-- Step 1: Basic Info -->
@@ -428,34 +433,40 @@
                 <div class="step-header">
                     <div class="step-badge">Tính Năng Thêm</div>
                     <h2>Chấm Bài Bằng AI</h2>
-                    <p>Tải ảnh bài làm của học sinh lên để AI chấm điểm tự động</p>
+                    <p>Gửi ảnh bài làm đã ẩn thông tin cá nhân để nhận gợi ý đánh giá từ AI.</p>
                 </div>
 
                 <div class="grading-section">
                     <div class="form-group">
                         <label for="studentName">
                             <i class="ri-user-line"></i>
-                            Tên học sinh (Tùy chọn)
+                            Mã bài làm (tùy chọn)
                         </label>
-                        <input type="text" id="studentName" class="form-input" placeholder="VD: Nguyễn Văn A">
+                        <input type="text" id="studentName" class="form-input" placeholder="Ví dụ: Bài 01" maxlength="40">
                     </div>
 
                     <div class="upload-zone" id="uploadGradingZone">
                         <i class="ri-image-add-line"></i>
                         <h3>Tải Ảnh Bài Làm</h3>
-                        <p>Click để chọn ảnh hoặc kéo thả vào đây</p>
-                        <input type="file" id="assessmentInput" hidden accept="image/*">
+                        <p>Bấm để chọn ảnh</p>
+                        <input type="file" id="assessmentInput" hidden accept="image/jpeg,image/png,image/webp,image/gif">
                     </div>
 
-                    <img id="studentWorkPreview" class="work-preview" style="display: none;">
+                    <img id="studentWorkPreview" class="work-preview" style="display: none;" alt="Ảnh bài làm được chọn">
+                    <p>Ảnh được gửi tới Google Gemini để đánh giá. Thư viện lưu nhận xét và mã bài làm.</p>
+                    <label for="photoAnonymized">
+                        <input type="checkbox" id="photoAnonymized">
+                        Tôi đã che họ tên, khuôn mặt, tên trường và các thông tin nhận dạng trong ảnh.
+                    </label>
 
                     <button class="btn btn-primary btn-large" id="gradeBtn" disabled>
                         <i class="ri-check-double-line"></i>
-                        Chấm Điểm Ngay
+                        Nhận gợi ý đánh giá
                     </button>
                 </div>
 
-                <div class="status-message" id="statusGrading"></div>
+                <div class="status-message" id="statusGrading" role="status"></div>
+                <button type="button" class="btn btn-primary" id="retrySaveGrades" hidden>Thử lưu lại kết quả</button>
 
                 <!-- Grading Result -->
                 <div class="result-container" id="gradingResult" style="display: none;">

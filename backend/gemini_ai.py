@@ -1,5 +1,5 @@
 """
-Client Gemini dùng chung + API /api/ai/generate (proxy AI cho trang Giáo án).
+Client Gemini và giới hạn ngân sách AI dùng chung.
 Key chỉ nằm ở server (biến môi trường GEMINI_API_KEY), trình duyệt không bao giờ thấy.
 """
 import base64
@@ -7,18 +7,17 @@ import io
 import json
 import re
 import time
-from collections import defaultdict, deque
+from collections import deque
+from threading import Lock
 from typing import Deque, Dict, List, Optional
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import HTTPException
 from PIL import Image
-from pydantic import BaseModel, Field
-
 import config
-from firebase_auth import CurrentUser, require_user
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+AI_UNAVAILABLE = "AI đang bận hoặc chưa sẵn sàng. Vui lòng thử lại sau."
 
 
 class GeminiError(RuntimeError):
@@ -51,7 +50,6 @@ def generate(
     json_mode: bool = False,
     temperature: Optional[float] = None,
     max_output_tokens: Optional[int] = None,
-    retries: int = 2,
     timeout: int = 60,
 ) -> str:
     """Gọi Gemini, trả về text. json_schema/json_mode bật structured output."""
@@ -72,37 +70,28 @@ def generate(
     if gen_cfg:
         payload["generationConfig"] = gen_cfg
 
-    last_error = ""
-    for attempt in range(retries):
-        try:
-            r = requests.post(
-                ENDPOINT.format(model=model),
-                headers={"x-goog-api-key": config.GEMINI_API_KEY},
-                json=payload,
-                timeout=timeout,
-            )
-            if r.status_code == 200:
-                text = _first_text(r.json())
-                if text:
-                    return text
-                last_error = "Gemini trả về rỗng"
-            else:
-                last_error = f"HTTP {r.status_code}: {r.text[:200]}"
-                if r.status_code in (400, 401, 403, 404):
-                    break
-        except requests.RequestException as e:
-            last_error = str(e)
-        if config.LOG_GEMINI:
-            print(f"[Gemini] attempt {attempt + 1} failed: {last_error}")
-        time.sleep(1)
-    raise GeminiError(last_error or "Không gọi được Gemini")
+    try:
+        r = requests.post(
+            ENDPOINT.format(model=model),
+            headers={"x-goog-api-key": config.GEMINI_API_KEY},
+            json=payload,
+            timeout=(5, timeout),
+        )
+        if r.status_code != 200:
+            raise GeminiError(f"Gemini HTTP {r.status_code}")
+        text = _first_text(r.json())
+    except requests.RequestException as exc:
+        raise GeminiError(f"Không gọi được Gemini: {type(exc).__name__}") from exc
+    if not text:
+        raise GeminiError("Gemini trả về rỗng")
+    return text
 
 
 def parse_json_loose(text: str):
     """Parse JSON, chấp nhận cả trường hợp bị bọc trong ```json ... ```."""
     if not text:
         return None
-    cleaned = re.sub(r"```(?:json)?", "", text, flags=re.I).strip("` \n\t")
+    cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text.strip(), flags=re.I)
     try:
         return json.loads(cleaned)
     except ValueError:
@@ -143,27 +132,31 @@ def classify_crop(crop: Image.Image, allowed_labels: List[str]) -> Optional[dict
         if isinstance(obj, dict) and obj.get("label") in allowed_labels:
             return {
                 "label": obj["label"],
-                "confidence": float(obj.get("confidence") or 0.0),
-                "reason": str(obj.get("reason") or ""),
+                "confidence": min(1.0, max(0.0, float(obj["confidence"]))),
+                "reason": str(obj.get("reason") or "")[:200],
             }
     except GeminiError as e:
         if config.LOG_GEMINI:
             print(f"[Gemini] classify failed: {e}")
+    except (KeyError, TypeError, ValueError, OverflowError):
+        pass
     return None
 
 
 # ---------------------------------------------------------------------------
-# API /api/ai/generate (cho trang Giáo án)
+# Giới hạn lượt gọi theo giờ
 # ---------------------------------------------------------------------------
-router = APIRouter(prefix="/api/ai", tags=["ai"])
-# shortcut: bộ đếm nằm trong RAM, khởi động lại server là về 0; chạy nhiều server thì chuyển sang Firestore/Redis.
-_calls: Dict[str, Deque[float]] = defaultdict(deque)
+# Mỗi tiến trình giữ một bộ đếm. Dùng hạn mức nhà cung cấp cho tổng chi phí
+# khi triển khai nhiều worker hoặc nhiều máy chủ.
+_calls: Dict[str, Deque[float]] = {}
+_total_calls: Deque[float] = deque()
 _verify_calls: Deque[float] = deque()
+_rate_lock = Lock()
 
 
 def _take(q: Deque[float], limit: int) -> bool:
     """Cửa sổ trượt 1 giờ: còn lượt thì ghi nhận và trả True."""
-    now = time.time()
+    now = time.monotonic()
     while q and now - q[0] > 3600:
         q.popleft()
     if len(q) >= limit:
@@ -173,29 +166,21 @@ def _take(q: Deque[float], limit: int) -> bool:
 
 
 def verify_budget_ok() -> bool:
-    return _take(_verify_calls, config.GEMINI_VERIFY_PER_HOUR)
+    with _rate_lock:
+        return _take(_verify_calls, config.GEMINI_VERIFY_PER_HOUR)
 
 
 def _rate_limit(uid: str):
-    if not _take(_calls[uid], config.AI_CALLS_PER_HOUR):
-        raise HTTPException(429, "Bạn dùng AI hơi nhiều, vui lòng thử lại sau ít phút.")
-
-
-class GenerateBody(BaseModel):
-    prompt: str = Field(..., max_length=60_000)
-    image_base64: Optional[str] = Field(default=None, max_length=12_000_000)
-    json_mode: bool = False
-
-
-@router.post("/generate")
-def api_generate(body: GenerateBody, user: CurrentUser = Depends(require_user)):
-    _rate_limit(user.uid)
-    parts = [{"text": body.prompt}]
-    if body.image_base64:
-        data = body.image_base64.split(",", 1)[-1]
-        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": data}})
-    try:
-        text = generate(parts, config.GEMINI_LESSON_MODEL, json_mode=body.json_mode, timeout=120)
-    except GeminiError as e:
-        raise HTTPException(502, f"AI đang bận hoặc lỗi: {e}")
-    return {"text": text}
+    with _rate_lock:
+        for key, calls in list(_calls.items()):
+            if time.monotonic() - calls[-1] > 3600:
+                del _calls[key]
+        calls = _calls.get(uid, deque())
+        if not _take(calls, config.AI_CALLS_PER_HOUR):
+            raise HTTPException(429, "Bạn dùng AI hơi nhiều, vui lòng thử lại sau.")
+        if not _take(_total_calls, config.AI_TOTAL_PER_HOUR):
+            calls.pop()
+            if not calls:
+                _calls.pop(uid, None)
+            raise HTTPException(429, "AI đã hết lượt xử lý trong giờ này. Vui lòng thử lại sau.")
+        _calls[uid] = calls

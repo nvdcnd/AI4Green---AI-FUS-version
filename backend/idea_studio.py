@@ -5,30 +5,61 @@ SVG được lọc (bỏ script, sự kiện on*, liên kết ngoài) và trang 
 """
 import re
 from typing import List, Optional
+from xml.etree import ElementTree
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 import config
-from firebase_auth import CurrentUser, require_user
-from gemini_ai import GeminiError, _rate_limit, generate, parse_json_loose
+from firebase_auth import CurrentUser, require_verified_user
+from gemini_ai import AI_UNAVAILABLE, GeminiError, _rate_limit, generate, image_part, parse_json_loose
+from image_input import read_base64_image
 
 MAX_SVG = 40_000
+SVG_NS = "http://www.w3.org/2000/svg"
+SHAPES = {"svg", "g", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "tspan", "title", "desc"}
+ATTRIBUTES = {
+    "viewBox", "width", "height", "x", "y", "cx", "cy", "r", "rx", "ry", "d", "points",
+    "x1", "y1", "x2", "y2", "transform", "fill", "fill-opacity", "stroke", "stroke-width",
+    "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "opacity", "font-size",
+    "font-family", "font-weight", "text-anchor", "dominant-baseline",
+}
 
 
 def clean_svg(svg: str) -> Optional[str]:
     s = (svg or "").strip()
-    m = re.search(r"<svg\b.*</svg>", s, flags=re.S | re.I)
-    if not m or len(m.group(0)) > MAX_SVG:
+    m = re.search(r"<svg\b.*</svg>", s, flags=re.S)
+    if not m or len(m.group(0)) > MAX_SVG or "<!" in m.group(0):
         return None
-    s = m.group(0)
-    s = re.sub(r"<\s*(script|foreignObject|iframe|image|use|a)\b.*?(</\s*\1\s*>|/>)", "", s, flags=re.S | re.I)
-    s = re.sub(r"\son\w+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", s, flags=re.I)
-    s = re.sub(r"(xlink:)?href\s*=\s*(\"[^\"]*\"|'[^']*')", "", s, flags=re.I)
-    s = re.sub(r"url\(\s*['\"]?(?!#)[^)]*\)", "none", s, flags=re.I)
-    if "xmlns=" not in s[:200]:
-        s = s.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1)
-    return s
+    try:
+        root = ElementTree.fromstring(m.group(0))
+    except ElementTree.ParseError:
+        return None
+
+    def copy_shape(node, depth=0):
+        tag = node.tag.removeprefix(f"{{{SVG_NS}}}")
+        if tag not in SHAPES or depth > 16:
+            return None
+        attributes = {k: v for k, v in node.attrib.items() if k in ATTRIBUTES}
+        for color in ("fill", "stroke"):
+            if color in attributes and not re.fullmatch(
+                r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\([0-9.,% ]+\)", attributes[color]
+            ):
+                del attributes[color]
+        result = ElementTree.Element(tag, attributes)
+        result.text = node.text
+        for child in node:
+            safe_child = copy_shape(child, depth + 1)
+            if safe_child is not None:
+                safe_child.tail = child.tail
+                result.append(safe_child)
+        return result
+
+    cleaned = copy_shape(root)
+    if cleaned is None or cleaned.tag != "svg":
+        return None
+    cleaned.set("xmlns", SVG_NS)
+    return ElementTree.tostring(cleaned, encoding="unicode")
 
 
 def _list(v, n=8) -> List[str]:
@@ -62,19 +93,20 @@ router = APIRouter(prefix="/api/ai", tags=["ai"])
 
 
 @router.post("/idea")
-def api_idea(body: IdeaBody, user: CurrentUser = Depends(require_user)):
+def api_idea(body: IdeaBody, user: CurrentUser = Depends(require_verified_user)):
+    sketch = read_base64_image(body.sketch_base64, max_side=1024) if body.sketch_base64 else None
     _rate_limit(user.uid)
     parts = [{"text": PROMPT.format(
         idea=body.idea.strip(),
         materials=", ".join(m[:40] for m in body.materials) or "chưa chọn",
         sketch="Em có gửi kèm hình vẽ tay: hãy giữ ý tưởng hình dáng trong hình." if body.sketch_base64 else "",
     )}]
-    if body.sketch_base64:
-        parts.append({"inline_data": {"mime_type": "image/png", "data": body.sketch_base64.split(",", 1)[-1]}})
+    if sketch:
+        parts.append(image_part(sketch))
     try:
-        data = parse_json_loose(generate(parts, config.GEMINI_LESSON_MODEL, json_mode=True, timeout=120))
+        data = parse_json_loose(generate(parts, config.GEMINI_LESSON_MODEL, json_mode=True, timeout=75, max_output_tokens=8192))
     except GeminiError as e:
-        raise HTTPException(502, f"AI đang bận: {e}")
+        raise HTTPException(502, AI_UNAVAILABLE) from e
     if not isinstance(data, dict):
         raise HTTPException(502, "AI trả về sai định dạng, em thử lại nhé.")
     return {
@@ -82,7 +114,7 @@ def api_idea(body: IdeaBody, user: CurrentUser = Depends(require_user)):
         "summary": str(data.get("summary") or "")[:300],
         "materials": _list(data.get("materials"), 12),
         "steps": _list(data.get("steps"), 8),
-        "steam": "".join(c for c in "STEAM" if c in "".join(map(str, data.get("steam") or []))),
+        "steam": "".join(c for c in "STEAM" if c in str(data.get("steam") or "")),
         "science": str(data.get("science") or "")[:300],
         "safety": _list(data.get("safety"), 6),
         "svg": clean_svg(str(data.get("svg") or "")),

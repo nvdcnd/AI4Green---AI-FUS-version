@@ -7,20 +7,20 @@ Nhận diện vật liệu tái chế:
 import asyncio
 import base64
 import io
-from collections import Counter, defaultdict
+from collections import Counter
 from functools import lru_cache
+from threading import Lock
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from PIL import Image, ImageDraw, ImageFile, ImageFont
+from PIL import Image, ImageDraw, ImageFont
+from starlette.concurrency import run_in_threadpool
 
 import config
 import gemini_ai
 from economy import today_str
 from firebase_auth import CurrentUser, optional_user
-
-ImageFile.LOAD_TRUNCATED_IMAGES = True
-Image.MAX_IMAGE_PIXELS = 30_000_000  # ảnh > 60 MP bị từ chối (chặn ảnh nén nhỏ nhưng bung ra hàng GB RAM)
+from image_input import MIME_BY_FORMAT, read_image
 
 # ---------------------------------------------------------------------------
 # 1) DANH MỤC NHÃN VẬT LIỆU
@@ -64,7 +64,9 @@ EXTENDED_LABELS_VI = {
 
 OTHER_LABEL = "other"
 DISPLAY_LABELS_VI = {**CORE_LABELS_VI, **EXTENDED_LABELS_VI, OTHER_LABEL: "Vật liệu khác"}
-CLASSIFIABLE_LABELS = sorted(set(DISPLAY_LABELS_VI) - {OTHER_LABEL})
+CLASSIFIABLE_LABELS = sorted(DISPLAY_LABELS_VI)
+HAZARDOUS_LABELS = {"battery", "light_bulb", "glass_bottle", "glass_jar"}
+_model_lock = Lock()
 
 _GREEN, _PAPER, _METAL, _GLASS, _WOOD, _SOFT = "#4CAF50", "#D4A017", "#9E9E9E", "#00BCD4", "#8D6E63", "#FF9800"
 
@@ -175,12 +177,14 @@ async def detect_image(img: Image.Image) -> dict:
     loop = asyncio.get_running_loop()
 
     def _yolo():
-        r = get_model().predict(source=img.convert("RGB"), conf=config.PRED_CONF, verbose=False, save=False)[0]
-        return r.boxes, r.names
+        with _model_lock:
+            r = get_model().predict(source=img.convert("RGB"), conf=config.PRED_CONF, verbose=False, save=False)[0]
+            return r.boxes, r.names
 
     boxes, names = await loop.run_in_executor(None, _yolo)
     if boxes is None or len(boxes) == 0:
-        return {"items": [], "detections": [], "image": to_data_url(img), "detail": "Không phát hiện vật thể."}
+        return {"items": [], "detections": [], "image": to_data_url(img), "hazards": [],
+                "detail": "Không phát hiện vật thể."}
 
     xyxy = boxes.xyxy.cpu().numpy()
     confs = boxes.conf.cpu().numpy()
@@ -218,7 +222,8 @@ async def detect_image(img: Image.Image) -> dict:
         "items": items,
         "detections": dets,
         "image": to_data_url(draw_detections(img, dets)),
-        "debug": {"gemini_enabled": gemini_ai.enabled(), "gemini_calls": gemini_calls},
+        "hazards": sorted({d[key] for d in dets for key in ("final_label", "yolo_label")
+                           if d[key] in HAZARDOUS_LABELS}),
     }
 
 
@@ -226,45 +231,43 @@ async def detect_image(img: Image.Image) -> dict:
 # 3) ENDPOINTS HTTP
 # ---------------------------------------------------------------------------
 router = APIRouter(tags=["detect"])
-ALLOWED_MIMES = {"image/jpeg", "image/png", "image/webp"}
-
-
-# shortcut: khách chưa đăng nhập được đếm theo IP trong RAM (khởi động lại là về 0); đủ cho bản demo.
 GUEST_SCANS_PER_DAY = 5
-_guest_scans: Dict[str, Dict[str, int]] = defaultdict(dict)
+MAX_GUEST_IPS = 50_000
+_guest_scans: Dict[str, int] = {}
+_guest_day = ""
 
 
 def take_scan(user: Optional[CurrentUser], ip: str) -> Optional[int]:
     """Trừ 1 lượt quét. Trả số lượt còn lại hôm nay, None = không giới hạn. Hết lượt → 429."""
     if user:
         return None
+    global _guest_day
     today = today_str()
-    day = _guest_scans[ip]
-    if today not in day:
-        day.clear()
-    if day.get(today, 0) >= GUEST_SCANS_PER_DAY:
+    if today != _guest_day:
+        _guest_scans.clear()
+        _guest_day = today
+    count = _guest_scans.get(ip, 0)
+    if count == 0 and len(_guest_scans) >= MAX_GUEST_IPS:
+        raise HTTPException(429, "Đã hết lượt quét dành cho khách hôm nay. Em hãy đăng nhập nhé!")
+    if count >= GUEST_SCANS_PER_DAY:
         raise HTTPException(429, f"Hôm nay em đã dùng hết {GUEST_SCANS_PER_DAY} lượt quét miễn phí. "
                                  "Đăng nhập để quét không giới hạn nhé!")
-    day[today] = day.get(today, 0) + 1
-    return GUEST_SCANS_PER_DAY - day[today]
+    _guest_scans[ip] = count + 1
+    return GUEST_SCANS_PER_DAY - count - 1
 
 
 @router.post("/predict")
 @router.post("/predict/")
 async def predict(request: Request, file: UploadFile = File(...), user: Optional[CurrentUser] = Depends(optional_user)):
-    if file.content_type not in ALLOWED_MIMES:
+    if file.content_type not in MIME_BY_FORMAT.values():
         raise HTTPException(status_code=400, detail="Chỉ chấp nhận ảnh JPEG/PNG/WEBP.")
     raw = await file.read(int(config.MAX_UPLOAD_MB * 1024 * 1024) + 1)
     if not raw:
         raise HTTPException(status_code=400, detail="File rỗng.")
     if len(raw) > config.MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(status_code=413, detail=f"Ảnh quá lớn (tối đa {config.MAX_UPLOAD_MB:g} MB).")
-    try:
-        img = Image.open(io.BytesIO(raw))
-        img.load()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Không đọc được ảnh.")
-
-    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip()
+    img = await run_in_threadpool(read_image, raw, file.content_type, max_side=config.MAX_SIDE)
+    # Máy chủ ASGI xác thực reverse proxy trước khi cập nhật request.client.
+    ip = request.client.host if request.client else "unknown"
     left = take_scan(user, ip)  # trừ lượt sau khi ảnh hợp lệ: ảnh lỗi không mất lượt
     return {**await detect_image(img), "scans_left": left}

@@ -1,6 +1,6 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, where, updateDoc, doc, arrayUnion, arrayRemove, increment, getDoc, getDocs, setDoc, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getFirestore, collection, addDoc, query, orderBy, where, updateDoc, doc, arrayUnion, arrayRemove, getDoc, getDocs, setDoc, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { initIdeaHelper } from "./community-idea.js";
 
 // ============================================================
@@ -8,7 +8,7 @@ import { initIdeaHelper } from "./community-idea.js";
 // ============================================================
 
 // Cấu hình lấy từ assets/js/core/config.js (sửa ở đó, không sửa ở đây)
-const { firebase: firebaseConfig, adminEmails: ADMIN_EMAILS, imgbbApiKey: IMGBB_API_KEY } = window.AI4G.config;
+const { firebase: firebaseConfig, adminEmails: ADMIN_EMAILS } = window.AI4G.config;
 const { api, escapeHtml: esc, safeUrl, sanitizeHtml, showReward, toMillis, normalizeProject, MATERIALS: STANDARD_MATERIALS } = window.AI4G;
 
 // INIT APP
@@ -20,6 +20,18 @@ const provider = new GoogleAuthProvider();
 let currentUser = null;
 let currentSelectedMaterials = [];
 
+function canPublish() {
+    if (!window.requireAuth()) return false;
+    if (currentUser.emailVerified) return true;
+    AI4G.toast.warning("Hãy xác minh email", "Mở thư xác minh rồi đăng nhập lại để chia sẻ bài.");
+    return false;
+}
+
+function publishedQuery(name, ...filters) {
+    return query(collection(db, name), where("status", "==", "approved"), ...filters,
+        orderBy("created_at", "desc"), limit(50));
+}
+
 // DOM ELEMENTS
 const views = {
     feed: document.getElementById('feedView'),
@@ -27,8 +39,7 @@ const views = {
     create: document.getElementById('createProjectView'),
     quickPost: document.getElementById('quickPostView'),
     explore: document.getElementById('exploreView'),
-    notifications: document.getElementById('notificationsView'),
-    settings: document.getElementById('settingsView')
+    notifications: document.getElementById('notificationsView')
 };
 
 // ============================================================
@@ -78,7 +89,8 @@ window.toggleQuickTag = (button, tag) => {
 };
 
 window.submitQuickPost = async (btnEl) => {
-    if (!currentUser) return alert('Vui lòng đăng nhập!');
+    if (!canPublish()) return;
+    const author = currentUser;
 
     const caption = document.getElementById('quickPostCaption').value.trim();
 
@@ -97,32 +109,25 @@ window.submitQuickPost = async (btnEl) => {
     }
 
     try {
-        // Upload image to ImgBB
-        const imageUrl = await uploadImageToImgBB(quickPostImageFile);
-
-        if (!imageUrl) {
-            throw new Error('Không thể tải ảnh lên');
-        }
+        const imageUrl = await AI4G.encodePhoto(quickPostImageFile);
 
         // Create post
-        const postRef = await addDoc(collection(db, "posts"), {
+        await addDoc(collection(db, "posts"), {
             type: 'quick_post',
-            status: 'approved',
+            status: 'pending',
             image_url: imageUrl,
             title: caption.substring(0, 100),
             summary: caption,
             tags: quickPostSelectedTags,
-            author_id: currentUser.uid,
-            author_name: currentUser.displayName,
-            author_photo: currentUser.photoURL,
+            author_id: author.uid,
+            author_name: author.displayName || "Thành viên",
+            author_photo: author.photoURL || "",
             created_at: serverTimestamp(),
             likes: [],
             executions: 0
         });
 
-        // Thưởng XP + coin (backend kiểm tra rồi mới cộng)
-        alert('Đăng bài thành công! 🎉');
-        api.rewardPost(currentUser, "posts", postRef.id).then(showReward).catch(e => console.warn("Reward:", e.message));
+        AI4G.toast.success("Đã gửi bài chờ duyệt", "Em có thể kiểm tra trạng thái và nhận thưởng trong hồ sơ sau khi bài được duyệt.");
 
         // Reset form
         document.getElementById('quickPostCaption').value = '';
@@ -134,8 +139,7 @@ window.submitQuickPost = async (btnEl) => {
         document.querySelectorAll('.tag-btn').forEach(btn => btn.classList.remove('active'));
 
         // Go back to feed
-        window.switchTab('feed');
-        initDataListener();
+        window.switchTab('profile');
 
     } catch (error) {
         console.error('Error posting:', error);
@@ -162,7 +166,7 @@ function normalizeQuickPost(id, raw) {
         id: String(id || d.id || ""),
         type: 'quick_post',
         postType: 'quick_post',
-        status: d.status || 'approved',
+        status: d.status || 'pending',
         likes: likesArr,
         like_count: likeCount,
         created_at: createdMs,
@@ -180,9 +184,11 @@ window.filterExplore = (filter, btnEl) => {
     loadExploreFeed(filter);
 };
 
+let exploreRequest = 0;
 async function loadExploreFeed(filter = 'all') {
     const exploreList = document.getElementById('exploreList');
     if (!exploreList) return;
+    const requestId = ++exploreRequest;
 
     try {
         let allPosts = [];
@@ -196,19 +202,15 @@ async function loadExploreFeed(filter = 'all') {
             let projectsQuery;
             if (isDifficultyFilter) {
                 const difficultyMap = { easy: 'Dễ', medium: 'Trung bình', hard: 'Khó' };
-                projectsQuery = query(
-                    collection(db, "projects"),
-                    where("difficulty", "==", difficultyMap[filter]),
-                    limit(50)
-                );
+                projectsQuery = publishedQuery("projects", where("difficulty", "==", difficultyMap[filter]));
             } else {
-                projectsQuery = query(collection(db, "projects"), limit(50));
+                projectsQuery = publishedQuery("projects");
             }
 
             const projectsSnapshot = await getDocs(projectsQuery);
             const projects = projectsSnapshot.docs
                 .map(d => ({ ...normalizeProject(d.id, d.data()), postType: 'project' }))
-                .filter(p => p.status !== 'rejected');
+                .filter(p => p.status === 'approved');
             allPosts = allPosts.concat(projects);
         }
 
@@ -223,19 +225,15 @@ async function loadExploreFeed(filter = 'all') {
                     'tag_green': 'Xanh'
                 };
                 const tagName = tagMap[filter];
-                postsQuery = query(
-                    collection(db, "posts"),
-                    where("tags", "array-contains", tagName),
-                    limit(50)
-                );
+                postsQuery = publishedQuery("posts", where("tags", "array-contains", tagName));
             } else {
-                postsQuery = query(collection(db, "posts"), limit(50));
+                postsQuery = publishedQuery("posts");
             }
 
             const postsSnapshot = await getDocs(postsQuery);
             const quickPosts = postsSnapshot.docs
                 .map(d => normalizeQuickPost(d.id, d.data()))
-                .filter(p => p.status !== 'rejected');
+                .filter(p => p.status === 'approved');
             allPosts = allPosts.concat(quickPosts);
         }
 
@@ -250,30 +248,20 @@ async function loadExploreFeed(filter = 'all') {
         allPosts = allPosts.slice(0, 20);
 
         // Render posts
-        exploreList.innerHTML = '';
+        if (requestId !== exploreRequest) return;
         if (allPosts.length === 0) {
             exploreList.innerHTML = '<p style="text-align:center;color:var(--text-3);padding:40px;">Không có bài viết nào.</p>';
         } else {
-            allPosts.forEach(post => {
-                exploreList.innerHTML += renderPostCard(post);
-            });
+            exploreList.innerHTML = allPosts.map(renderPostCard).join("");
         }
 
     } catch (error) {
+        if (requestId !== exploreRequest) return;
         console.error('Error loading explore feed:', error);
         exploreList.innerHTML = '<p style="text-align:center;color:#e74c3c;padding:40px;">Lỗi khi tải dữ liệu.</p>';
     }
 }
 
-// Initialize settings view
-function initSettings() {
-    if (currentUser) {
-        const emailEl = document.getElementById('settingsEmail');
-        if (emailEl) {
-            emailEl.textContent = currentUser.email || 'Chưa cập nhật';
-        }
-    }
-}
 const stepsContainer = document.getElementById('projectStepsContainer');
 const addStepBtn = document.getElementById('addStepBtn');
 const feedList = document.getElementById('feedList');
@@ -300,12 +288,13 @@ function initMaterialSelector() {
         const key = select.value;
         const label = select.options[select.selectedIndex].text;
         const qtyInput = document.getElementById('materialQty');
-        const qty = parseInt(qtyInput.value);
+        const qty = Number(qtyInput.value);
 
-        if (qty <= 0 || isNaN(qty)) return alert("Số lượng phải lớn hơn 0");
+        if (!Number.isInteger(qty) || qty < 1 || qty > 999) return alert("Số lượng phải là số nguyên từ 1 đến 999.");
 
         const existingIndex = currentSelectedMaterials.findIndex(m => m.key === key);
         if (existingIndex >= 0) {
+            if (currentSelectedMaterials[existingIndex].qty + qty > 999) return alert("Mỗi vật liệu tối đa 999 đơn vị.");
             currentSelectedMaterials[existingIndex].qty += qty;
         } else {
             currentSelectedMaterials.push({ key, label, qty });
@@ -340,52 +329,23 @@ window.removeMaterial = (index) => {
 };
 
 // ============================================================
-// 3. HÀM UPLOAD ẢNH LÊN IMGBB
-// ============================================================
-
-async function uploadImageToImgBB(file) {
-    if (!file) return null;
-    try {
-        const formData = new FormData();
-        formData.append("image", file);
-        const response = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, {
-            method: "POST", body: formData
-        });
-        const result = await response.json();
-
-        if (result.success) {
-            return result.data.url;
-        } else {
-            throw new Error("ImgBB Error: " + (result.error ? result.error.message : "Unknown error"));
-        }
-    } catch (error) {
-        console.error("Lỗi Upload Ảnh:", error);
-        alert("Không thể tải ảnh lên. Vui lòng kiểm tra mạng.");
-        return null;
-    }
-}
-
-// ============================================================
 // 4. DATA FEED (CÓ TÍCH XANH & PHÂN QUYỀN)
 // ============================================================
 
 function initDataListener() {
-    const postsQuery = query(collection(db, "posts"), limit(50));
-    const projectsQuery = query(collection(db, "projects"), limit(50));
+    const postsQuery = publishedQuery("posts");
+    const projectsQuery = publishedQuery("projects");
 
     Promise.all([
         getDocs(postsQuery),
-        getDocs(projectsQuery).catch((err) => {
-            console.warn("Projects query skipped:", err.message);
-            return { docs: [] };
-        })
+        getDocs(projectsQuery)
     ]).then(([postsSnap, projectsSnap]) => {
         const posts = postsSnap.docs
             .map(d => normalizeQuickPost(d.id, d.data()))
-            .filter(p => p.status !== 'rejected');
+            .filter(p => p.status === 'approved');
         const projects = projectsSnap.docs
             .map(d => ({ ...normalizeProject(d.id, d.data()), postType: 'project' }))
-            .filter(p => p.status !== 'rejected');
+            .filter(p => p.status === 'approved');
 
         const allPosts = [...posts, ...projects];
         allPosts.sort((a, b) => (b.created_at_ms || 0) - (a.created_at_ms || 0));
@@ -423,7 +383,7 @@ function renderPostCard(post) {
     const displayDesc = esc(post.summary || post.description || "");
     const displayImage = esc(safeUrl(post.image_url || post.thumbnail));
     const authorName = esc(rawAuthor);
-    const authorAvatar = esc(safeUrl(post.author_avatar || post.author_photo) || `https://ui-avatars.com/api/?name=${encodeURIComponent(rawAuthor)}&background=27ae60&color=fff&size=45`);
+    const authorAvatar = esc(safeUrl(post.author_avatar || post.author_photo) || "../assets/images/mascot/greenie.svg");
     const safeId = esc(post.id);
 
     // FIX: Determine correct post type for toggleLike
@@ -447,14 +407,14 @@ function renderPostCard(post) {
             ${displayImage ? `<img src="${displayImage}" style="width:100%; border-radius:12px; margin-bottom:15px; object-fit:cover; max-height:500px;" onerror="this.style.display='none'">` : ''}
             
             <div class="action-bar">
-                <button class="btn-action ${isLiked ? 'liked' : ''}" onclick="window.toggleLike('${safeId}', '${postType}')">
+                <button class="btn-action ${isLiked ? 'liked' : ''}" data-like-id="${safeId}" data-post-type="${postType}">
                     <i class="${isLiked ? 'ri-heart-3-fill' : 'ri-heart-3-line'}" style="font-size:1.2rem"></i> ${likeCount}
                 </button>
                 ${postType === 'quick_post' ? '' : `
-                <button class="btn-action" onclick="window.viewGuideDetails('${safeId}')">
+                <button class="btn-action" data-guide-id="${safeId}">
                     <i class="ri-book-open-line" style="font-size:1.2rem"></i> Xem
                 </button>
-                <button class="btn-action" onclick="window.executeProject('${safeId}')">
+                <button class="btn-action" data-execute-id="${safeId}">
                     <i class="ri-checkbox-circle-line" style="font-size:1.2rem"></i> ${execCount}
                 </button>
                 `}
@@ -569,16 +529,6 @@ function setupStepImageUpload(stepDiv, stepIndex) {
         }
     });
 
-    // Paste support - focus on this step when clicking textarea
-    const textarea = stepDiv.querySelector('.step-description');
-    textarea.addEventListener('focus', () => {
-        stepDiv.dataset.activeStep = 'true';
-    });
-
-    textarea.addEventListener('blur', () => {
-        delete stepDiv.dataset.activeStep;
-    });
-
     // Remove button
     if (removeBtn) {
         removeBtn.addEventListener('click', (e) => {
@@ -624,57 +574,14 @@ function handleStepImageFile(file, stepDiv) {
     reader.readAsDataURL(file);
 }
 
-// Global paste handler for step images - IMPROVED
-document.addEventListener('paste', (e) => {
-    const createView = document.getElementById('createProjectView');
-    if (!createView || createView.classList.contains('hidden')) return;
-
-    // Check if user is pasting into basic info section (thumbnail area)
-    const stepsSection = document.getElementById('projectStepsContainer');
-    const focusedElement = document.activeElement;
-
-    // If not focused in steps section, don't handle step paste
-    if (stepsSection && stepsSection.contains(focusedElement)) {
-        // Check if there are any steps at all
-        const hasSteps = document.querySelectorAll('.project-step').length > 0;
-        if (!hasSteps) return; // No steps yet, definitely not for us
-
-        // If focused element is not a step textarea, skip
-        if (!focusedElement || !focusedElement.classList.contains('step-description')) {
-            return; // Let thumbnail handler take care of it
-        }
-    }
-
-    // Try to find active step first (focused textarea)
-    let targetStep = document.querySelector('.project-step[data-active-step="true"]');
-
-    // If no active step, use the last step
-    if (!targetStep) {
-        const allSteps = document.querySelectorAll('.project-step');
-        targetStep = allSteps[allSteps.length - 1];
-    }
-
-    if (!targetStep) return;
-
-    const items = e.clipboardData.items;
-    for (let item of items) {
-        if (item.type.startsWith('image/')) {
-            const file = item.getAsFile();
-            handleStepImageFile(file, targetStep);
-            e.preventDefault();
-            // No alert - visual feedback (preview) is enough
-            break;
-        }
-    }
-});
-
 if (addStepBtn) addStepBtn.addEventListener('click', addStep);
 initIdeaHelper({ getUser: () => currentUser, getMaterials: () => currentSelectedMaterials.map((m) => m.label) });
 
 const submitProjectBtn = document.getElementById('submitProjectBtn');
 if (submitProjectBtn) {
     submitProjectBtn.addEventListener('click', async () => {
-        if (!currentUser) return alert("Vui lòng đăng nhập!");
+        if (!canPublish()) return;
+        const author = currentUser;
 
         const originalBtnText = submitProjectBtn.innerHTML;
         submitProjectBtn.innerHTML = `<i class="ri-loader-4-line spin-icon"></i> Đang tải ảnh lên...`;
@@ -684,13 +591,15 @@ if (submitProjectBtn) {
             const name = document.getElementById('projectName').value.trim();
             const desc = document.getElementById('projectDescription').value.trim();
             const diff = document.getElementById('projectDifficulty').value;
-            const time = parseInt(document.getElementById('projectTime').value) || 15;
+            const time = Number(document.getElementById('projectTime').value);
             const field = document.getElementById('projectField').value;
             const thumbFile = document.getElementById('projectThumbnailFile').files[0];
 
             if (currentSelectedMaterials.length === 0) throw new Error("Vui lòng thêm ít nhất 1 loại vật liệu chính!");
             if (!name) throw new Error("Thiếu tên dự án!");
             if (!thumbFile) throw new Error("Thiếu ảnh bìa!");
+            if (!Number.isInteger(time) || time < 1 || time > 600) throw new Error("Thời gian phải từ 1 đến 600 phút.");
+            if (name.length > 160 || desc.length > 4000) throw new Error("Tên hoặc mô tả dự án quá dài.");
 
             // Xử lý Vật liệu
             const materialsAI = [];
@@ -706,22 +615,26 @@ if (submitProjectBtn) {
             if (otherRaw) materialsDisplay.push(...otherRaw.split('\n').filter(l => l.trim()));
 
             // Upload Ảnh bìa
-            const thumbUrl = await uploadImageToImgBB(thumbFile);
-            if (!thumbUrl) throw new Error("Lỗi tải ảnh bìa. Kiểm tra mạng!");
+            const thumbUrl = await AI4G.encodePhoto(thumbFile);
 
             // Upload Ảnh các bước
             submitProjectBtn.innerHTML = `<i class="ri-loader-4-line spin-icon"></i> Đang tải ảnh các bước...`;
             const stepElements = stepsContainer.querySelectorAll('.project-step');
+            if (stepElements.length < 1 || stepElements.length > 20) throw new Error("Dự án cần từ 1 đến 20 bước.");
+            const imageCount = [...stepElements].filter(el => el.querySelector('.step-imageFile').files.length).length;
             const stepsData = [];
 
             for (let i = 0; i < stepElements.length; i++) {
                 const el = stepElements[i];
                 const fileInput = el.querySelector('.step-imageFile');
-                const descVal = el.querySelector('.step-description').value;
+                const descVal = el.querySelector('.step-description').value.trim();
+                if (!descVal || descVal.length > 2000) throw new Error(`Bước ${i + 1} cần mô tả từ 1 đến 2.000 ký tự.`);
                 let stepImgUrl = "";
 
                 if (fileInput.files.length > 0) {
-                    stepImgUrl = await uploadImageToImgBB(fileInput.files[0]);
+                    stepImgUrl = await AI4G.encodePhoto(fileInput.files[0], {
+                        maxChars: Math.floor(520_000 / imageCount)
+                    });
                 }
 
                 stepsData.push({
@@ -735,10 +648,10 @@ if (submitProjectBtn) {
             submitProjectBtn.innerHTML = `<i class="ri-upload-cloud-line"></i> Đang lưu bài viết...`;
 
             // --- CHECK ADMIN ---
-            const isAdmin = ADMIN_EMAILS.includes(currentUser.email);
+            const isAdmin = ADMIN_EMAILS.includes(author.email);
 
             // LƯU VÀO FIRESTORE (PROJECTS COLLECTION)
-            const projectRef = await addDoc(collection(db, "projects"), {
+            await addDoc(collection(db, "projects"), {
                 title: name,
                 summary: desc,
                 description: desc,
@@ -754,20 +667,19 @@ if (submitProjectBtn) {
 
                 // --- LOGIC PHÂN QUYỀN ---
                 type: isAdmin ? "system" : "community", // Admin đăng thì coi là bài hệ thống
-                status: "approved",
+                status: isAdmin ? "approved" : "pending",
                 is_verified: isAdmin, // Cờ Tích Xanh
                 created_at: serverTimestamp(),
 
-                author_id: currentUser.uid,
-                author_name: currentUser.displayName,
-                author_avatar: currentUser.photoURL,
+                author_id: author.uid,
+                author_name: author.displayName || "Thành viên",
+                author_avatar: author.photoURL || "",
 
                 likes: [],
                 executions: 0
             });
 
-            alert(isAdmin ? "Đã đăng bài với quyền Admin (Tích xanh)!" : "Đăng bài thành công!");
-            api.rewardPost(currentUser, "projects", projectRef.id).then(showReward).catch(e => console.warn("Reward:", e.message));
+            AI4G.toast.success(isAdmin ? "Đã đăng dự án" : "Đã gửi dự án chờ duyệt");
 
             // RESET
             document.getElementById('projectName').value = "";
@@ -778,7 +690,8 @@ if (submitProjectBtn) {
             renderSelectedMaterials();
             stepsContainer.innerHTML = "";
             addStep();
-            window.switchTab('feed');
+            if (isAdmin) initDataListener();
+            window.switchTab(isAdmin ? 'feed' : 'profile');
 
         } catch (e) {
             console.error(e);
@@ -795,6 +708,7 @@ if (submitProjectBtn) {
 // ============================================================
 
 window.viewGuideDetails = (id) => {
+    if (!id || id.includes("/")) return;
     getDoc(doc(db, "projects", id)).then(snap => {
         if (!snap.exists()) return alert("Bài viết không tồn tại!");
         const data = normalizeProject(snap.id, snap.data());
@@ -832,11 +746,43 @@ window.viewGuideDetails = (id) => {
             });
         }
 
-        document.getElementById('g_actionBtn').onclick = () => { window.closeGuide(); window.executeProject(id); };
+        const action = document.getElementById('g_actionBtn');
+        action.hidden = data.status !== 'approved';
+        action.onclick = () => { window.closeGuide(); window.executeProject(id); };
         document.getElementById('guideOverlay').classList.remove('hidden');
         document.body.style.overflow = 'hidden';
-    });
+    }).catch(() => AI4G.toast.error("Không mở được dự án", "Dự án có thể đang chờ duyệt, đã bị gỡ hoặc kết nối bị gián đoạn."));
 };
+
+document.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-guide-id], button[data-execute-id], button[data-like-id], button[data-reward-id]");
+    if (!button) return;
+    if (button.dataset.guideId) return window.viewGuideDetails(button.dataset.guideId);
+    if (button.dataset.executeId) return window.executeProject(button.dataset.executeId);
+    if (button.dataset.likeId) return window.toggleLike(button.dataset.likeId, button.dataset.postType, button);
+    claimPostReward(button);
+});
+
+async function claimPostReward(button) {
+    if (!canPublish()) return;
+    button.disabled = true;
+    try {
+        const result = await api.rewardPost(currentUser, button.dataset.rewardCollection, button.dataset.rewardId);
+        if (result.granted) {
+            showReward(result);
+            button.textContent = "Đã nhận thưởng";
+            initLeaderboard();
+        } else if (result.reason === "already") {
+            button.textContent = "Đã nhận thưởng";
+        } else {
+            button.disabled = false;
+            AI4G.toast.info("Chưa nhận được thưởng", "Hãy thử lại sau khi có lượt nhận thưởng.");
+        }
+    } catch (error) {
+        button.disabled = false;
+        AI4G.toast.error("Chưa nhận được thưởng", error.message);
+    }
+}
 
 window.closeGuide = () => {
     document.getElementById('guideOverlay').classList.add('hidden');
@@ -845,7 +791,7 @@ window.closeGuide = () => {
 
 window.switchTab = (tab) => {
     // Check auth for protected tabs
-    const protectedTabs = ['profile', 'create', 'quickPost', 'settings'];
+    const protectedTabs = ['profile', 'create', 'quickPost'];
     if (protectedTabs.includes(tab) && !window.requireAuth()) {
         return;
     }
@@ -865,11 +811,12 @@ window.switchTab = (tab) => {
     // Special handling for different tabs
     if (tab === 'profile') loadProfile();
     if (tab === 'explore') loadExploreFeed('all');
-    if (tab === 'settings') initSettings();
 };
 
-window.toggleLike = async (id, postType) => {
-    if (!window.requireAuth()) return;
+window.toggleLike = async (id, postType, button) => {
+    if (!canPublish()) return;
+    const uid = currentUser.uid;
+    button.disabled = true;
 
     // Determine which collection to use based on post type
     const collectionName = postType === 'quick_post' ? 'posts' : 'projects';
@@ -881,19 +828,25 @@ window.toggleLike = async (id, postType) => {
             const rawLikes = postSnap.data().likes;
             const likes = Array.isArray(rawLikes) ? rawLikes : [];
             if (!Array.isArray(rawLikes)) {
-                await updateDoc(postRef, { likes: [currentUser.uid] });
-            } else if (likes.includes(currentUser.uid)) {
-                await updateDoc(postRef, { likes: arrayRemove(currentUser.uid) });
+                await updateDoc(postRef, { likes: [uid] });
+            } else if (likes.includes(uid)) {
+                await updateDoc(postRef, { likes: arrayRemove(uid) });
             } else {
-                await updateDoc(postRef, { likes: arrayUnion(currentUser.uid) });
+                await updateDoc(postRef, { likes: arrayUnion(uid) });
             }
-
-            // Reload feed to show updated like count
-            initDataListener();
+            const updated = (await getDoc(postRef)).data()?.likes || [];
+            for (const node of document.querySelectorAll("button[data-like-id]")) {
+                if (node.dataset.likeId !== id || node.dataset.postType !== postType) continue;
+                const liked = updated.includes(uid);
+                node.classList.toggle("liked", liked);
+                node.innerHTML = `<i class="ri-heart-${liked ? "fill" : "line"}"></i> ${updated.length}`;
+            }
         }
     } catch (error) {
         console.error('Error toggling like:', error);
         alert('Không thể like bài viết. Vui lòng thử lại.');
+    } finally {
+        button.disabled = false;
     }
 };
 
@@ -976,7 +929,6 @@ onAuthStateChanged(auth, async (user) => {
     if (user) {
         // --- TRƯỜNG HỢP 1: ĐÃ ĐĂNG NHẬP ---
         currentUser = user;
-        console.log("User logged in:", user.email);
 
         try {
             // Cập nhật thông tin User vào Firestore nếu chưa có
@@ -986,19 +938,19 @@ onAuthStateChanged(auth, async (user) => {
             if (!snap.exists()) {
                 // Tạo hồ sơ cơ bản (XP/coin do backend cộng, client không được tự ghi)
                 await setDoc(userRef, {
-                    displayName: user.displayName || "User",
+                    displayName: user.displayName || "Thành viên",
                     photoURL: user.photoURL || "",
                     email: user.email || "",
-                    completedProjects: [],
-                    createdAt: Date.now()
-                });
+                }, { merge: true });
             }
+            if (currentUser !== user) return;
 
             // Quà chào mừng + thưởng đăng nhập hằng ngày (không chặn giao diện)
             api.dailyLogin(user).then((r) => {
+                if (currentUser !== user) return;
                 showReward(r.welcome);
                 setTimeout(() => showReward(r.daily), r.welcome && r.welcome.granted ? 3600 : 0);
-                if ((r.welcome && r.welcome.granted) || (r.daily && r.daily.granted)) loadProfile();
+                if ((r.welcome && r.welcome.granted) || (r.daily && r.daily.granted)) initLeaderboard();
             }).catch(e => console.warn("Daily reward:", e.message));
 
             // Cập nhật UI
@@ -1007,7 +959,6 @@ onAuthStateChanged(auth, async (user) => {
             if (stepsContainer && stepsContainer.children.length === 0) addStep();
 
             // Load dữ liệu
-            initMaterialSelector();
             initDataListener();
             consumePendingShare(true);
 
@@ -1036,14 +987,9 @@ function updateAuthUI(loggedIn) {
     const authContainer = document.getElementById('authContainer');
     if (loggedIn && currentUser) {
         // User đã đăng nhập
-        const avatar = safeUrl(currentUser.photoURL) || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.displayName || "U")}&background=059669&color=fff`;
+        const avatar = safeUrl(currentUser.photoURL) || "../assets/images/mascot/greenie.svg";
         authContainer.innerHTML = `<div class="user-info"><img src="${esc(avatar)}" alt="Ảnh đại diện" referrerpolicy="no-referrer"><span class="user-name">${esc(currentUser.displayName || "")}</span><button id="logoutBtn" class="btn-action" title="Đăng xuất"><i class="ri-logout-box-r-line"></i><span>Đăng xuất</span></button></div>`;
-        document.getElementById('logoutBtn').onclick = () => {
-            signOut(auth).then(() => {
-                alert('Đã đăng xuất!');
-                window.location.reload();
-            });
-        };
+        document.getElementById('logoutBtn').onclick = window.signOutUser;
         document.getElementById('leftUserCard').classList.remove('hidden');
         document.getElementById('navQuickPost')?.classList.remove('hidden');
         document.getElementById('navCreateProject').classList.remove('hidden');
@@ -1056,7 +1002,7 @@ function updateAuthUI(loggedIn) {
         document.getElementById('mobileNavProfile')?.classList.remove('hidden');
         document.getElementById('mobileNavCreate')?.classList.remove('hidden');
 
-        loadProfile();
+        loadProfile(false).catch(err => AI4G.toast.error("Chưa tải được hồ sơ", err.message));
     } else {
         // Guest mode - Hiển thị nút đăng nhập
         authContainer.innerHTML = `
@@ -1125,11 +1071,13 @@ window.requireAuth = (action) => {
     return true;
 };
 
-async function loadProfile() {
+async function loadProfile(includePosts = true) {
     if (!currentUser) return;
-    const snap = await getDoc(doc(db, "users", currentUser.uid));
+    const uid = currentUser.uid;
+    const snap = await getDoc(doc(db, "users", uid));
+    if (currentUser?.uid !== uid) return;
     const d = snap.exists() ? snap.data() : {};
-    const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(d.displayName || currentUser.displayName || "U")}&background=27ae60&color=fff&size=120`;
+    const fallbackAvatar = "../assets/images/mascot/greenie.svg";
     document.getElementById('myAvatar').src = document.getElementById('profileAvatar').src = safeUrl(d.photoURL || currentUser.photoURL) || fallbackAvatar;
     document.getElementById('myName').innerText = document.getElementById('profileName').innerText = d.displayName || currentUser.displayName || "Người dùng";
     document.getElementById('myLevel').innerText = Math.floor((d.xp || 0) / 100) + 1;
@@ -1143,6 +1091,7 @@ async function loadProfile() {
     if (d.tagline) document.getElementById('profileTagline').innerText = d.tagline;
 
     // Lấy bài viết của user - Query cả projects và posts
+    if (!includePosts) return;
     const projectsQuery = query(
         collection(db, "projects"),
         where("author_id", "==", currentUser.uid)
@@ -1159,6 +1108,7 @@ async function loadProfile() {
             getDocs(projectsQuery),
             getDocs(postsQuery)
         ]);
+        if (currentUser?.uid !== uid) return;
 
         // Merge và chuẩn hóa
         const myPosts = [
@@ -1193,11 +1143,16 @@ async function loadProfile() {
             myPosts.forEach(p => {
                 const date = p.created_at_ms ? new Date(p.created_at_ms).toLocaleDateString('vi-VN') : "--";
                 const likes = p.like_count ?? (Array.isArray(p.likes) ? p.likes.length : 0);
-                const executions = p.executions || 0;
+                const executions = Number(p.executions) || 0;
                 const safeId = esc(p.id);
 
                 // Quick posts don't have difficulty/time
                 const isQuickPost = p.postType === 'quick_post' || p.type === 'quick_post';
+                const status = p.status === "approved" ? "Đã duyệt" : p.status === "rejected" ? "Bị từ chối" : "Chờ duyệt";
+                const reward = p.status === "approved" && p.type !== "system"
+                    ? `<button class="btn-action" data-reward-id="${safeId}" data-reward-collection="${isQuickPost ? "posts" : "projects"}">Nhận thưởng</button>`
+                    : "";
+                const cover = esc(safeUrl(p.image_url) || "../assets/images/og-cover.png");
                 const difficulty = p.difficulty || "Trung bình";
                 const time = p.time_minutes || 30;
 
@@ -1210,7 +1165,8 @@ async function loadProfile() {
                 if (isQuickPost) {
                     list.innerHTML += `
                         <div class="my-project-card">
-                            <div class="my-project-thumbnail" style="background-image: url('${esc(safeUrl(p.image_url) || 'https://placehold.co/400x250?text=No+Image')}')">
+                            <div class="my-project-thumbnail">
+                                <img src="${cover}" alt="" loading="lazy">
                                 <div class="project-badge" style="background: var(--primary)">Chia sẻ</div>
                             </div>
                             <div class="my-project-content">
@@ -1219,7 +1175,9 @@ async function loadProfile() {
                                 
                                 <div class="my-project-meta">
                                     <span><i class="ri-calendar-line"></i> ${date}</span>
+                                    <span>${status}</span>
                                 </div>
+                                ${reward}
                                 
                                 <div class="my-project-stats">
                                     <div class="project-stat-item">
@@ -1233,7 +1191,8 @@ async function loadProfile() {
                 } else {
                     list.innerHTML += `
                         <div class="my-project-card">
-                            <div class="my-project-thumbnail" style="background-image: url('${esc(safeUrl(p.image_url) || 'https://placehold.co/400x250?text=No+Image')}')">
+                            <div class="my-project-thumbnail">
+                                <img src="${cover}" alt="" loading="lazy">
                                 <div class="project-badge ${difficultyClass}">${esc(difficulty)}</div>
                             </div>
                             <div class="my-project-content">
@@ -1243,6 +1202,7 @@ async function loadProfile() {
                                 <div class="my-project-meta">
                                     <span><i class="ri-time-line"></i> ${time} phút</span>
                                     <span><i class="ri-calendar-line"></i> ${date}</span>
+                                    <span>${status}</span>
                                 </div>
                                 
                                 <div class="my-project-stats">
@@ -1257,12 +1217,13 @@ async function loadProfile() {
                                 </div>
                                 
                                 <div class="my-project-actions">
-                                    <button class="btn-action" onclick="window.viewGuideDetails('${safeId}')">
+                                    <button class="btn-action" data-guide-id="${safeId}">
                                         <i class="ri-eye-line"></i> Xem
                                     </button>
-                                    <button class="btn-action" data-share-id="${safeId}" data-share-title="${esc(p.title)}" style="color:var(--primary)">
+                                    ${p.status === "approved" ? `<button class="btn-action" data-share-id="${safeId}" data-share-title="${esc(p.title)}" style="color:var(--primary)">
                                         <i class="ri-share-line"></i> Chia sẻ
-                                    </button>
+                                    </button>` : ""}
+                                    ${reward}
                                 </div>
                             </div>
                         </div>
@@ -1277,7 +1238,7 @@ async function loadProfile() {
             list.innerHTML = `
                 <div style="text-align:center;padding:40px;color:#e74c3c">
                     <i class="ri-error-warning-line" style="font-size:3rem;margin-bottom:10px"></i>
-                    <p>Lỗi khi tải bài viết: ${error.message}</p>
+                    <p>Lỗi khi tải bài viết: ${esc(error.message)}</p>
                 </div>
             `;
         }
@@ -1288,7 +1249,7 @@ window.openEditProfile = () => {
     // Pre-fill current values
     if (currentUser) {
         getDoc(doc(db, "users", currentUser.uid)).then(snap => {
-            const data = snap.data();
+            const data = snap.data() || {};
             document.getElementById('editName').value = data.displayName || '';
             document.getElementById('editTagline').value = data.tagline || '';
         });
@@ -1353,7 +1314,7 @@ window.uploadCoverPhoto = async (event) => {
 
     try {
         // Upload to ImgBB
-        const imageUrl = await uploadImageToImgBB(file);
+        const imageUrl = await AI4G.encodePhoto(file);
 
         if (!imageUrl) {
             throw new Error('Không thể tải ảnh lên. Vui lòng thử lại.');
@@ -1386,25 +1347,26 @@ window.uploadCoverPhoto = async (event) => {
     }
 };
 
-// Bảng xếp hạng: top 5 theo XP (chỉ người đã đăng nhập xem được, vì hồ sơ có email)
-let unsubscribeLeaderboard = null;
-function initLeaderboard() {
+// Bảng xếp hạng chỉ nhận tên hiển thị và XP từ API.
+let leaderboardRequest = 0;
+async function initLeaderboard() {
     const lb = document.getElementById('leaderboardList');
     if (!lb) return;
+    const requestId = ++leaderboardRequest;
     if (!currentUser) {
-        if (unsubscribeLeaderboard) { unsubscribeLeaderboard(); unsubscribeLeaderboard = null; }
         lb.innerHTML = `<p style="text-align:center;color:#888;font-size:0.85rem;padding:10px">Đăng nhập để xem bảng xếp hạng</p>`;
         return;
     }
-    if (unsubscribeLeaderboard) return;
-    unsubscribeLeaderboard = onSnapshot(query(collection(db, "users"), orderBy("xp", "desc"), limit(5)), (snap) => {
-        lb.innerHTML = snap.docs.map((d, index) => {
-            const u = d.data();
+    try {
+        const { entries } = await api.leaderboard(currentUser);
+        if (requestId !== leaderboardRequest) return;
+        lb.innerHTML = entries.map((u, index) => {
             const r = index + 1;
-            const avatar = safeUrl(u.photoURL) || `https://ui-avatars.com/api/?name=${encodeURIComponent(u.displayName || "U")}&background=27ae60&color=fff&size=40`;
-            return `<div class="leaderboard-item"><div class="rank-badge rank-${r}">${r}</div><img src="${esc(avatar)}" class="user-avatar-lb"><span style="flex-grow:1;font-weight:700;font-size:0.9rem">${esc(u.displayName || "Người dùng")}</span><span style="font-weight:800;color:var(--primary);font-size:0.85rem">${u.xp || 0} XP</span></div>`;
-        }).join("");
-    }, (err) => console.warn("Leaderboard:", err.message));
+            return `<div class="leaderboard-item"><div class="rank-badge rank-${r}">${r}</div><span style="flex-grow:1;font-weight:700;font-size:0.9rem">${esc(u.name)}</span><span style="font-weight:800;color:var(--primary);font-size:0.85rem">${Number(u.xp) || 0} XP</span></div>`;
+        }).join("") || "<p>Chưa có thành viên nhận XP.</p>";
+    } catch {
+        if (requestId === leaderboardRequest) lb.textContent = "Chưa tải được bảng xếp hạng.";
+    }
 }
 
 // ============================================================
@@ -1515,6 +1477,7 @@ function consumePendingShare(isLoggedIn) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    initMaterialSelector();
     document.getElementById('myPostList')?.addEventListener('click', (e) => {
         const shareBtn = e.target.closest('button[data-share-id]');
         if (shareBtn) {
@@ -1576,42 +1539,20 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        // Paste from clipboard (Ctrl+V) - ONLY for thumbnail
+        // Ảnh dán trong một bước chỉ cập nhật ảnh của bước đó.
         document.addEventListener('paste', (e) => {
-            // Only handle paste when in create project view
             const createView = document.getElementById('createProjectView');
-            if (!createView || createView.classList.contains('hidden')) return;
-
-            // Only handle if focused element is in the basic info section (not in steps section)
-            const stepsSection = document.getElementById('projectStepsContainer');
-            const focusedElement = document.activeElement;
-
-            // If focused in steps section, don't handle thumbnail paste
-            if (stepsSection && stepsSection.contains(focusedElement)) {
-                return;
-            }
-
-            // If focused in a step textarea, don't handle thumbnail paste
-            if (focusedElement && focusedElement.classList.contains('step-description')) {
-                return;
-            }
-
-            const items = e.clipboardData.items;
-            for (let i = 0; i < items.length; i++) {
-                if (items[i].type.indexOf('image') !== -1) {
-                    e.preventDefault();
-                    const blob = items[i].getAsFile();
-
-                    // Create a new FileList-like object
-                    const dataTransfer = new DataTransfer();
-                    dataTransfer.items.add(blob);
-                    thumbnailFileInput.files = dataTransfer.files;
-
-                    displayThumbnailPreview(blob);
-                    // No alert - visual feedback is enough
-                    break;
-                }
-            }
+            if (e.defaultPrevented || !createView || createView.classList.contains('hidden')) return;
+            const item = Array.from(e.clipboardData?.items || []).find(part => part.type.startsWith('image/'));
+            const file = item?.getAsFile();
+            if (!file) return;
+            e.preventDefault();
+            const step = e.target.closest('.project-step');
+            if (step) return handleStepImageFile(file, step);
+            const dataTransfer = new DataTransfer();
+            dataTransfer.items.add(file);
+            thumbnailFileInput.files = dataTransfer.files;
+            displayThumbnailPreview(file);
         });
 
         // Remove thumbnail

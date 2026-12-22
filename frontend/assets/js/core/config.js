@@ -30,18 +30,10 @@
     // Quyền thật được kiểm tra trong firestore.rules (hàm isAdmin) — sửa cả 2 nơi khi đổi admin.
     adminEmails: ["doducquyetlop5a@gmail.com"],
 
-    // ImgBB dùng để lưu ảnh bài viết. (Nên chuyển sang Firebase Storage trong tương lai.)
-    imgbbApiKey: "" /* điền key của bạn: https://api.imgbb.com — để trống thì không đăng được ảnh */,
   };
 
-  // Cho phép đổi backend khi test mà không sửa code:
-  //   localStorage.setItem("AI4G_API", "http://localhost:8000")
   // Web chạy trên máy (localhost:5500) thì gọi thẳng backend trên máy, không cần ngrok.
   if (/^(localhost|127\.0\.0\.1)$/.test((root.location && root.location.hostname) || "")) config.apiBaseUrl = "http://localhost:8000";
-  try {
-    const override = root.localStorage && root.localStorage.getItem("AI4G_API");
-    if (override) config.apiBaseUrl = override.replace(/\/+$/, "");
-  } catch (_) { /* trình duyệt chặn storage → bỏ qua */ }
 
   // Danh mục vật liệu chuẩn cho các dự án tái chế STEM (tương thích cả dự án cũ trên Firestore và model YOLO mới)
   const MATERIALS = [
@@ -58,6 +50,14 @@
     { key: "paper_bag", label: "Túi giấy" },
     { key: "combined_plastic", label: "Bao bì nhựa" },
     { key: "foil", label: "Giấy bạc" },
+    { key: "foam_cup", label: "Cốc xốp" },
+    { key: "zipper_bag", label: "Túi zipper" },
+    { key: "cling_film", label: "Màng bọc thực phẩm" },
+    { key: "paper_plate", label: "Đĩa giấy" },
+    { key: "plastic_container_pp", label: "Hộp nhựa PP" },
+    { key: "plastic_container_pet", label: "Hộp nhựa PET" },
+    { key: "detergent_bottle", label: "Chai nước rửa chén" },
+    { key: "shampoo_bottle", label: "Chai dầu gội" },
   ];
 
   // Ánh xạ các mã vật liệu từ model YOLO/Gemini và trang Admin sang mã chuẩn thống nhất trên Firestore
@@ -79,13 +79,24 @@
     yogurt_cup: "plastic_cup",
   };
 
-  const MATERIAL_MAP = Object.fromEntries(MATERIALS.map((m) => [m.key, m.label]));
+  const HAZARDOUS_MATERIALS = {
+    battery: "Pin",
+    light_bulb: "Bóng đèn",
+    glass_bottle: "Chai thủy tinh",
+    glass_jar: "Hũ thủy tinh",
+  };
+  const MATERIAL_MAP = {
+    ...Object.fromEntries(MATERIALS.map((m) => [m.key, m.label])),
+    ...HAZARDOUS_MATERIALS,
+    other: "Vật liệu khác",
+  };
 
   root.AI4G = root.AI4G || {};
   root.AI4G.config = config;
   root.AI4G.MATERIALS = MATERIALS;
   root.AI4G.MATERIAL_ALIASES = MATERIAL_ALIASES;
   root.AI4G.MATERIAL_MAP = MATERIAL_MAP;
+  root.AI4G.HAZARDOUS_MATERIALS = HAZARDOUS_MATERIALS;
 
   // Mở file HTML bằng cách nháy đúp (file://) thì trình duyệt CHẶN các file JS dạng module
   // → nút bấm, chuyển tab... không chạy. Hiện cảnh báo để người dùng mở đúng cách.

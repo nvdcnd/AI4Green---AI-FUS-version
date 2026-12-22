@@ -24,7 +24,7 @@ echo.
 REM ---- 1. Python + moi truong ao ----
 if not exist ".venv\Scripts\python.exe" (
   echo [1/4] Tao moi truong Python .venv ...
-  where py >nul 2>nul && (py -3 -m venv .venv) || (python -m venv .venv)
+  where py >nul 2>nul && (py -3.12 -m venv .venv) || (python -m venv .venv)
   if not exist ".venv\Scripts\python.exe" (
     echo [LOI] Chua cai Python. Tai tai https://www.python.org/downloads/ ^(tich "Add python.exe to PATH"^)
     pause & exit /b 1
@@ -34,14 +34,19 @@ if not exist ".venv\Scripts\python.exe" (
 )
 set "PY=%CD%\.venv\Scripts\python.exe"
 
-REM ---- 2. Thu vien: chi cai lai khi requirements.txt thay doi ----
+REM ---- 2. Thu vien: cai lai khi danh sach phu thuoc thay doi ----
+set "NEED_INSTALL="
 fc /b requirements.txt ".venv\.requirements.installed" >nul 2>nul
-if errorlevel 1 (
+if errorlevel 1 set "NEED_INSTALL=1"
+fc /b requirements-base.txt ".venv\.requirements-base.installed" >nul 2>nul
+if errorlevel 1 set "NEED_INSTALL=1"
+if defined NEED_INSTALL (
   echo [2/4] Dang cai thu vien ^(lan dau co the mat vai phut^) ...
   "%PY%" -m pip install --upgrade pip >nul
   "%PY%" -m pip install -r requirements.txt
   if errorlevel 1 ( echo [LOI] Cai thu vien that bai, xem loi phia tren. & pause & exit /b 1 )
   copy /y requirements.txt ".venv\.requirements.installed" >nul
+  copy /y requirements-base.txt ".venv\.requirements-base.installed" >nul
 ) else (
   echo [2/4] Thu vien da du
 )
@@ -88,7 +93,7 @@ echo  Cong khai: https://%NGROK_DOMAIN%
 echo  ^(Lan dau khoi dong mat ~10-30 giay de nap model YOLO^)
 echo  Dong cua so nay de tat backend.
 echo.
-"%PY%" -m uvicorn app:app --host 0.0.0.0 --port %PORT%
+"%PY%" -m uvicorn app:app --host 127.0.0.1 --port %PORT% --proxy-headers --forwarded-allow-ips 127.0.0.1
 echo.
 echo Backend da dung.
 pause

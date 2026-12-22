@@ -1157,6 +1157,18 @@ select.post-input {
   overflow: hidden;
 }
 
+#g_actionBtn[hidden] {
+  display: none;
+}
+
+.my-project-thumbnail > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  inset: 0;
+}
+
 .my-project-thumbnail::before {
   content: '';
   position: absolute;

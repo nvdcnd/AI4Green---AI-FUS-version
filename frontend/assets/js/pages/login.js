@@ -2,11 +2,12 @@
  * Trang đăng nhập: Google hoặc email + mật khẩu (đăng ký, quên mật khẩu)
  * → quay lại trang trước đó.
  */
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import {
     getAuth, GoogleAuthProvider, signInWithPopup,
     signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile,
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    sendEmailVerification, signOut,
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const AI4G = window.AI4G;
 const app = initializeApp(AI4G.config.firebase);
@@ -26,6 +27,16 @@ function goBack() {
 async function afterSignIn(user) {
     await AI4G.loadMe(user);
     goBack();
+}
+
+async function verifyEmail(user) {
+    auth.languageCode = 'vi';
+    try {
+        await sendEmailVerification(user);
+        AI4G.toast.success('Hãy xác minh email', 'Em mở thư xác minh (kiểm tra cả mục Spam) rồi đăng nhập lại.');
+    } finally {
+        await signOut(auth);
+    }
 }
 
 // ---------- Email + mật khẩu ----------
@@ -84,11 +95,12 @@ form.addEventListener('submit', async (e) => {
         } else if (mode === 'up') {
             const { user } = await createUserWithEmailAndPassword(auth, email, pass);
             await updateProfile(user, { displayName: name });
-            await user.getIdToken(true);   // token mới có tên để server lưu hồ sơ
-            await afterSignIn(user);
+            setMode('in');
+            await verifyEmail(user);
         } else {
             const { user } = await signInWithEmailAndPassword(auth, email, pass);
-            await afterSignIn(user);
+            if (user.emailVerified) await afterSignIn(user);
+            else await verifyEmail(user);
         }
     } catch (err) {
         console.error('Lỗi:', err);
