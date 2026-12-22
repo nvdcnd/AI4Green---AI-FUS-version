@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="vi" data-page="profile">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/base/tokens.css" />
+    <title>Greenie của tôi | AI 4 Green</title>
+    <link rel="icon" href="../assets/images/mascot/greenie.svg" type="image/svg+xml">
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css" rel="stylesheet">
+
+    <link rel="stylesheet" href="../assets/css/base/loading.css">
+    <link rel="stylesheet" href="../assets/css/pages/profile.css">
+  <link rel="stylesheet" href="../assets/css/base/ui.css" />
+  <link rel="stylesheet" href="../assets/css/base/nav.css" />
+  <link rel="stylesheet" href="../assets/css/base/theme.css" />
+  <script src="../assets/js/core/ui.js"></script>
+</head>
+
+<body>
+    <header class="ai4g-nav">
+        <a class="ai4g-nav__brand" href="../index.html" aria-label="AI4Green – Trang chủ">
+            <img src="../assets/images/mascot/greenie.svg" alt="" width="38" height="38">
+            <span><b>AI 4 <em>Green</em></b><small>Trí tuệ xanh cho giáo dục</small></span>
+        </a>
+        <nav class="ai4g-nav__links" aria-label="Điều hướng chính">
+            <a href="../index.html" data-nav="home" title="Trang chủ"><i class="ri-home-5-line"></i><span>Trang chủ</span></a>
+            <a href="../detect/index.html" data-nav="detect" title="Tái chế"><i class="ri-recycle-line"></i><span>Tái chế</span></a>
+            <a href="../community/index.html" data-nav="community" title="Cộng đồng"><i class="ri-group-line"></i><span>Cộng đồng</span></a>
+            <a href="../lesson/index.html" data-nav="lesson" title="Giáo án"><i class="ri-book-open-line"></i><span>Giáo án</span></a>
+            <a href="../profile/index.html" data-nav="profile" title="Greenie của tôi"><i class="ri-emotion-happy-line"></i><span>Greenie của tôi</span></a>
+            <a href="../cai-dat/index.html" data-nav="settings" title="Hồ sơ"><i class="ri-user-3-line"></i><span>Hồ sơ</span></a>
+        </nav>
+        <div class="ai4g-nav__actions">
+            <button id="logoutBtn" class="ghost-btn hidden" type="button"><i class="ri-logout-box-r-line"></i><span>Đăng xuất</span></button>
+        </div>
+    </header>
+
+    <!-- Chưa đăng nhập -->
+    <section id="loginGate" class="gate hidden">
+        <div class="gate-card">
+            <div id="gateMascot" class="gate-mascot"></div>
+            <h1>Greenie đang chờ bạn!</h1>
+            <p>Đăng nhập nhận ngay <b>50 Green Coin</b>!</p>
+            <button id="loginBtn" class="primary-btn" type="button"><i class="ri-login-box-line"></i> Đăng nhập</button>
+        </div>
+    </section>
+
+    <!-- Lỗi kết nối backend -->
+    <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+
+    <main id="app" class="layout hidden">
+        <!-- CỘT TRÁI: hồ sơ + mascot -->
+        <aside class="profile-col">
+            <div class="card profile-card">
+                <div class="profile-head">
+                    <img id="avatar" class="avatar" alt="Ảnh đại diện" referrerpolicy="no-referrer">
+                    <div>
+                        <h2 id="displayName">Người dùng</h2>
+                        <span class="level-pill">Cấp <b id="level">1</b></span>
+                    </div>
+                    <a class="settings-link" href="../cai-dat/index.html" title="Cài đặt" aria-label="Cài đặt"><i class="ri-settings-3-line"></i></a>
+                </div>
+
+                <div class="stage">
+                    <div class="stage-glow"></div>
+                    <div id="bigMascot" class="big-mascot" aria-live="polite"></div>
+                    <div id="tryOnChip" class="try-chip hidden">
+                        <i class="ri-t-shirt-air-line"></i> Đang thử đồ
+                        <button id="resetPreviewBtn" type="button">Bỏ thử</button>
+                    </div>
+                </div>
+
+                <div class="stats">
+                    <div class="stat coin-stat">
+                        <span class="stat-label">Green Coin</span>
+                        <span class="stat-value"><i class="g-coin coin-icon" aria-hidden="true"></i><b id="coins">0</b></span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Bộ sưu tập</span>
+                        <span class="stat-value"><b id="collection">0/0</b></span>
+                    </div>
+                </div>
+
+                <div class="xp">
+                    <div class="xp-row"><span>Kinh nghiệm</span><b id="xpText">0 XP</b></div>
+                    <div class="xp-track"><div id="xpBar" class="xp-bar"></div></div>
+                </div>
+            </div>
+
+            <div id="personaCard" class="card persona-card" aria-live="polite"></div>
+
+            <div class="card earn-card lib-card">
+                <h3><i class="ri-heart-3-line"></i> Thư viện của em</h3>
+                <div id="libList" class="lib-list"></div>
+                <a class="lib-link" href="../cai-dat/index.html"><i class="ri-team-line"></i> Vào lớp bằng mã · Cài đặt</a>
+            </div>
+
+            <div class="card earn-card">
+                <h3><i class="ri-hand-coin-line"></i> Cách kiếm Green Coin</h3>
+                <ul id="earnList" class="earn-list"></ul>
+            </div>
+        </aside>
+
+        <!-- CỘT PHẢI: cửa hàng -->
+        <section class="shop-col">
+            <div class="card shop-card">
+                <div class="shop-head">
+                    <div>
+                        <h1>Cửa hàng Greenie</h1>
+                        <p>Chạm để thử. Ưng thì mua!</p>
+                    </div>
+                    <div class="wallet" aria-label="Green Coin đang có"><img src="../assets/images/coin.svg" alt="" width="34" height="34"><b id="walletCoins">0</b></div>
+                    <label class="toggle">
+                        <input type="checkbox" id="ownedOnly">
+                        <span>Chỉ đồ đã có</span>
+                    </label>
+                </div>
+                <div id="slotTabs" class="tabs" role="tablist"></div>
+                <div id="itemGrid" class="grid" role="list"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Trắc nghiệm tính cách Greenie -->
+    <div id="quizModal" class="modal quiz-modal hidden" role="dialog" aria-modal="true" aria-labelledby="quizTitle">
+        <div class="quiz-card">
+            <button id="quizClose" class="quiz-close" type="button" aria-label="Đóng"><i class="ri-close-line"></i></button>
+            <div id="quizBody"></div>
+        </div>
+    </div>
+
+    <!-- Hộp xác nhận mua -->
+    <div id="buyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="buyTitle">
+        <div class="modal-card">
+            <div id="buyMascot" class="modal-mascot"></div>
+            <h3 id="buyTitle">Mua vật phẩm?</h3>
+            <p id="buyText"></p>
+            <div class="modal-actions">
+                <button id="buyCancel" class="ghost-btn" type="button">Để sau</button>
+                <button id="buyConfirm" class="primary-btn" type="button">Mua ngay</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../assets/js/core/loading.js" data-auto-page-load></script>
+    <script src="../assets/js/core/config.js"></script>
+    <script src="../assets/js/core/api.js"></script>
+    <script src="../assets/js/core/mascot.js"></script>
+    <script src="../assets/js/core/guides3d.js"></script>
+    <script type="module" src="../assets/js/pages/profile.js"></script>
+</body>
+
+</html>

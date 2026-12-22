@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="vi" data-page="login">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/base/tokens.css" />
+    <title>Đăng nhập - AI for Green</title>
+
+    <!-- Loading System -->
+    <link rel="stylesheet" href="assets/css/base/loading.css" />
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css" rel="stylesheet">
+    <link rel="stylesheet" href="assets/css/pages/login.css">
+  <link rel="stylesheet" href="assets/css/base/ui.css" />
+  <link rel="stylesheet" href="assets/css/base/theme.css" />
+  <script src="assets/js/core/ui.js"></script>
+  <link rel="icon" href="assets/images/mascot/greenie.svg" type="image/svg+xml" />
+</head>
+
+<body>
+
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+
+    <div class="card-container">
+        <div class="glass-card">
+            <div class="logo-wrapper">
+                <img src="assets/images/mascot/greenie-wave.svg" alt="Mascot AI4Green">
+            </div>
+
+            <h1>AI for Green</h1>
+            <p class="subtitle">Tái chế vui cùng Greenie!</p>
+
+            <div id="authBox">
+                <div class="auth-tabs" role="tablist">
+                    <button type="button" role="tab" data-mode="in" aria-selected="true">Đăng nhập</button>
+                    <button type="button" role="tab" data-mode="up" aria-selected="false">Đăng ký</button>
+                </div>
+                <form id="authForm" class="auth-form" novalidate>
+                    <p class="auth-hint" id="resetHint" hidden>Nhập email, Greenie gửi link đặt lại mật khẩu cho em.</p>
+                    <label class="auth-field" data-for="up"><i class="ri-user-smile-line"></i>
+                        <input id="nameInput" type="text" maxlength="40" autocomplete="nickname" placeholder="Tên của em">
+                    </label>
+                    <label class="auth-field"><i class="ri-mail-line"></i>
+                        <input id="emailInput" type="email" autocomplete="email" placeholder="Email" required>
+                    </label>
+                    <label class="auth-field" data-for="in up"><i class="ri-lock-2-line"></i>
+                        <input id="passInput" type="password" minlength="6" autocomplete="current-password" placeholder="Mật khẩu (ít nhất 6 ký tự)" required>
+                        <button type="button" class="auth-eye" id="eyeBtn" aria-label="Hiện mật khẩu"><i class="ri-eye-line"></i></button>
+                    </label>
+                    <button type="submit" class="auth-submit" id="submitBtn">Đăng nhập</button>
+                    <button type="button" class="auth-link" id="forgotBtn" data-for="in">Quên mật khẩu?</button>
+                    <button type="button" class="auth-link" id="backBtn" data-for="reset"><i class="ri-arrow-left-line"></i> Quay lại đăng nhập</button>
+                </form>
+                <div class="auth-or"><span>hoặc</span></div>
+                <button class="google-btn-fresh" id="googleLoginBtn">
+                    <img src="assets/images/icons/google.svg" width="26" height="26"
+                        alt="Google">
+                    <span>Tiếp tục với Google</span>
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="assets/js/core/loading.js" data-auto-page-load></script>
+    <script src="assets/js/core/config.js"></script>
+    <script src="assets/js/core/api.js"></script>
+
+    <script type="module" src="assets/js/pages/login.js"></script>
+</body>
+
+</html>

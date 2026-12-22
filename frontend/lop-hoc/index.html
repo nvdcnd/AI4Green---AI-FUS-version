@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="vi" data-page="classes">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lớp học | AI 4 Green</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/base/tokens.css" />
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/pages/account.css" />
+  <link rel="stylesheet" href="../assets/css/base/loading.css" />
+  <link rel="stylesheet" href="../assets/css/base/ui.css" />
+  <link rel="stylesheet" href="../assets/css/base/nav.css" />
+  <link rel="stylesheet" href="../assets/css/base/theme.css" />
+  <link rel="icon" href="../assets/images/mascot/greenie.svg" type="image/svg+xml" />
+  <script src="../assets/js/core/ui.js"></script>
+</head>
+
+<body>
+  <header class="ai4g-nav">
+    <a class="ai4g-nav__brand" href="../index.html" aria-label="AI4Green – Trang chủ">
+      <img src="../assets/images/mascot/greenie.svg" alt="" width="38" height="38">
+      <span><b>AI 4 <em>Green</em></b><small>Trí tuệ xanh cho giáo dục</small></span>
+    </a>
+    <nav class="ai4g-nav__links" aria-label="Điều hướng chính">
+      <a href="../index.html" data-nav="home" title="Trang chủ"><i class="ri-home-5-line"></i><span>Trang chủ</span></a>
+      <a href="../detect/index.html" data-nav="detect" title="Tái chế"><i class="ri-recycle-line"></i><span>Tái chế</span></a>
+      <a href="../community/index.html" data-nav="community" title="Cộng đồng"><i class="ri-group-line"></i><span>Cộng đồng</span></a>
+      <a href="../lesson/index.html" data-nav="lesson" title="Giáo án"><i class="ri-book-open-line"></i><span>Giáo án</span></a>
+      <a href="../profile/index.html" data-nav="profile" title="Greenie của tôi"><i class="ri-emotion-happy-line"></i><span>Greenie của tôi</span></a>
+      <a href="../cai-dat/index.html" data-nav="settings" title="Hồ sơ"><i class="ri-user-3-line"></i><span>Hồ sơ</span></a>
+    </nav>
+  </header>
+
+  <main class="acc">
+    <div class="acc-hero">
+      <img src="../assets/images/mascot/greenie-cheer.svg" alt="">
+      <div>
+        <h1>Lớp học của tôi</h1>
+        <p>Tạo lớp, gửi mã cho học sinh, xem các em đã làm được bao nhiêu dự án.</p>
+      </div>
+    </div>
+
+    <div id="gate" class="acc-card" hidden>
+      <h2><i class="ri-login-box-line"></i> Cần đăng nhập</h2>
+      <a class="acc-btn acc-btn--main" href="../login.html" id="loginLink">Đăng nhập</a>
+    </div>
+
+    <div id="app" hidden>
+      <form id="newClass" class="acc-card cls-new" novalidate>
+        <label class="acc-field">Tên lớp mới<input id="className" maxlength="60" placeholder="Ví dụ: 5A – CLB STEAM" required></label>
+        <button class="acc-btn acc-btn--main" type="submit"><i class="ri-add-line"></i> Tạo lớp</button>
+      </form>
+      <div id="classList" class="cls-list" aria-live="polite"></div>
+    </div>
+  </main>
+
+  <script src="../assets/js/core/loading.js" data-auto-page-load></script>
+  <script src="../assets/js/core/config.js"></script>
+  <script src="../assets/js/core/api.js"></script>
+  <script type="module" src="../assets/js/pages/classes.js"></script>
+</body>
+
+</html>

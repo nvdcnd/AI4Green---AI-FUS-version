@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="vi" data-page="guide3d">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 4 Green – Hướng dẫn 3D</title>
+  <link rel="stylesheet" href="../assets/css/base/tokens.css" />
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/pages/guide3d.css" />
+  <link rel="stylesheet" href="../assets/css/base/ui.css" />
+  <link rel="stylesheet" href="../assets/css/base/nav.css" />
+  <link rel="stylesheet" href="../assets/css/base/theme.css" />
+  <script src="../assets/js/core/ui.js"></script>
+  <link rel="icon" href="../assets/images/mascot/greenie.svg" type="image/svg+xml" />
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+
+<body>
+  <header class="ai4g-nav">
+    <a class="ai4g-nav__brand" href="../index.html" aria-label="AI4Green – Trang chủ">
+      <img src="../assets/images/mascot/greenie.svg" alt="" width="38" height="38">
+      <span><b>AI 4 <em>Green</em></b><small>Trí tuệ xanh cho giáo dục</small></span>
+    </a>
+    <nav class="ai4g-nav__links" aria-label="Điều hướng chính">
+      <a href="../index.html" data-nav="home" title="Trang chủ"><i class="ri-home-5-line"></i><span>Trang chủ</span></a>
+      <a href="../detect/index.html" data-nav="detect" title="Tái chế" aria-current="page"><i class="ri-recycle-line"></i><span>Tái chế</span></a>
+      <a href="../community/index.html" data-nav="community" title="Cộng đồng"><i class="ri-group-line"></i><span>Cộng đồng</span></a>
+      <a href="../lesson/index.html" data-nav="lesson" title="Giáo án"><i class="ri-book-open-line"></i><span>Giáo án</span></a>
+      <a href="../profile/index.html" data-nav="profile" title="Greenie của tôi"><i class="ri-emotion-happy-line"></i><span>Greenie của tôi</span></a>
+      <a href="../cai-dat/index.html" data-nav="settings" title="Hồ sơ"><i class="ri-user-3-line"></i><span>Hồ sơ</span></a>
+    </nav>
+    <div class="ai4g-nav__actions">
+      <a class="ai4g-btn ai4g-coin" href="../profile/index.html" title="Green Coin của bạn"><i class="g-coin"></i><span>Green Coin</span></a>
+    </div>
+  </header>
+
+  <main class="g3d">
+    <section class="g3d-panel" aria-live="polite">
+      <p class="g3d-kicker" id="kicker"><i class="ri-box-3-line" aria-hidden="true"></i> Hướng dẫn 3D</p>
+      <div class="g3d-tools">
+        <button type="button" class="g3d-tool" id="saveBtn" aria-pressed="false"><i class="ri-heart-3-line" aria-hidden="true"></i> Lưu</button>
+        <a class="g3d-tool" id="cardsLink" href="the-on-tap.html"><i class="ri-stack-line" aria-hidden="true"></i> Flashcard</a>
+      </div>
+      <img class="g3d-cover" id="cover" alt="" hidden>
+      <span class="g3d-stepno" id="stepNo"></span>
+      <h1 id="stepTitle"></h1>
+      <section class="g3d-sec" aria-labelledby="doHead">
+        <h2 id="doHead"><i class="ri-tools-line" aria-hidden="true"></i> Làm</h2>
+        <p class="g3d-text" id="stepText"></p>
+        <div class="g3d-need" id="stepNeed"></div>
+        <div id="stepDo"></div>
+      </section>
+      <section class="g3d-sec g3d-sec--why" id="whySec" aria-labelledby="whyHead">
+        <h2 id="whyHead"><i class="ri-lightbulb-line" aria-hidden="true"></i> Hiểu</h2>
+        <div class="g3d-steam" id="steamTags"></div>
+        <p class="g3d-text" id="stepWhy"></p>
+        <details class="g3d-ask" id="stepAsk"><summary></summary><p></p></details>
+              </section>
+
+      <div class="g3d-foot">
+        <div class="g3d-progress" id="progress" role="tablist" aria-label="Các bước"></div>
+        <div class="g3d-controls">
+          <button class="g3d-btn g3d-btn--ghost" id="voiceBtn" type="button" aria-pressed="false" aria-label="Đọc hướng dẫn bằng giọng nói"><i class="ri-volume-up-line" aria-hidden="true"></i></button>
+          <button class="g3d-btn" id="prevBtn" type="button"><i class="ri-arrow-left-line" aria-hidden="true"></i>Trước</button>
+          <button class="g3d-btn g3d-btn--ghost" id="replayBtn" type="button" aria-label="Xem lại bước này"><i class="ri-restart-line" aria-hidden="true"></i></button>
+          <button class="g3d-btn g3d-btn--main" id="nextBtn" type="button">Tiếp<i class="ri-arrow-right-line" aria-hidden="true"></i></button>
+          <a class="g3d-btn g3d-btn--main" id="finishBtn" href="../community/index.html" hidden><i class="ri-camera-3-line" aria-hidden="true"></i>Khoe ảnh</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="g3d-stage" id="stage">
+      <div class="g3d-loading" id="loading">Đang dựng mô hình 3D…</div>
+      <p class="g3d-hint"><i class="ri-drag-move-2-line" aria-hidden="true"></i> Kéo để xoay · Cuộn để phóng to</p>
+    </section>
+  </main>
+
+  <script src="../assets/js/core/config.js"></script>
+  <script src="../assets/js/core/api.js"></script>
+  <script src="../assets/js/core/catalog.js"></script>
+  <script src="../assets/js/core/guides3d.js"></script>
+  <script type="module" src="../assets/js/pages/kit3d.js"></script>
+</body>
+
+</html>

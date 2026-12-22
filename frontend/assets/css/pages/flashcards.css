@@ -1,0 +1,23 @@
+/* Flashcard ôn tập: thẻ lật 3D, in thì 2 mặt cạnh nhau */
+.fc-actions { margin-bottom: 16px; }
+.fc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.fc { position: relative; height: 210px; padding: 0; border: 0; background: none; cursor: pointer; perspective: 900px; font: inherit; }
+.fc-face { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 18px;
+  border-radius: 22px; backface-visibility: hidden; transition: transform .45s; text-align: center; box-shadow: 0 5px 0 var(--g-200, #a7f3d0); }
+.fc-front { background: #fff; border: 2px solid var(--g-200, #a7f3d0); }
+.fc-front b { font-size: 1.2rem; color: var(--c-ink, #0f172a); line-height: 1.3; }
+.fc-front em { align-self: center; padding: 2px 12px; border-radius: 999px; background: var(--g-600); color: #fff; font-style: normal; font-weight: 800; font-size: .8rem; }
+.fc-front small { color: var(--c-text-3, #94a3b8); font-weight: 700; }
+.fc-back { background: var(--g-50, #ecfdf5); border: 2px solid var(--g-400, #34d399); color: var(--g-900, #064e3b); font-weight: 700; font-size: 1.05rem; transform: rotateY(180deg); }
+.fc-back i { font-size: 1.6rem; color: var(--g-600); }
+.fc[aria-pressed="true"] .fc-front { transform: rotateY(-180deg); }
+.fc[aria-pressed="true"] .fc-back { transform: rotateY(0); }
+.fc:focus-visible { outline: 3px solid var(--g-500); outline-offset: 4px; border-radius: 22px; }
+
+@media (prefers-reduced-motion: reduce) { .fc-face { transition: none; } }
+@media print {
+  .ai4g-nav, .fc-actions, .acc-hero img, .acc-hero p { display: none !important; }
+  .fc-grid { grid-template-columns: 1fr; gap: 0; }
+  .fc { height: auto; display: grid; grid-template-columns: 1fr 1fr; break-inside: avoid; perspective: none; }
+  .fc-face { position: static; transform: none !important; backface-visibility: visible; box-shadow: none; border-radius: 0; min-height: 120px; border: 1px dashed #94a3b8; }
+}

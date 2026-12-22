@@ -1,0 +1,162 @@
+/* =========================================================================
+   AI4Green – THANH ĐIỀU HƯỚNG DÙNG CHUNG (.ai4g-nav)
+   Bố cục 3 cột: thương hiệu | nhóm liên kết (luôn ở giữa) | thao tác người dùng
+   ========================================================================= */
+.ai4g-nav {
+  position: fixed;
+  top: var(--nav-gap, 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-nav, 900);
+  width: min(1320px, calc(100% - 24px));
+  height: var(--nav-h, 60px);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 0 10px 0 14px;
+  background: #fff;
+  border: 2px solid #e3f3e9;
+  border-radius: 22px;
+  box-shadow: 0 4px 0 var(--c-edge, #d3ebdd), 0 16px 30px -20px rgba(6, 78, 59, 0.35);
+}
+
+/* ---------- Thương hiệu ---------- */
+.ai4g-nav__brand {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-decoration: none;
+  border-radius: 14px;
+  padding: 4px 8px 4px 4px;
+  transition: background var(--t-fast, 150ms) ease;
+}
+.ai4g-nav__brand:hover { background: var(--g-50, #ecfdf5); }
+.ai4g-nav__brand img {
+  width: 40px; height: 40px; flex-shrink: 0;
+  padding: 3px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #ecfdf5, #d1fae5);
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.18);
+}
+.ai4g-nav__brand > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ai4g-nav__brand b {
+  font: 800 1.14rem/1 var(--font-display) !important;
+  color: var(--g-800, #065f46);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.ai4g-nav__brand b em { font-style: normal; color: var(--g-500, #10b981); }
+.ai4g-nav__brand small {
+  font-size: 0.7rem;
+  line-height: 1;
+  font-weight: 500;
+  color: var(--n-500, #64748b);
+  white-space: nowrap;
+}
+
+/* ---------- Thao tác người dùng ---------- */
+.ai4g-nav__actions {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ai4g-nav__actions > div,
+.ai4g-nav__actions .user-info,
+.ai4g-nav__actions #authContainer > div {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+.ai4g-nav__actions .user-info[style*="none"] { display: none !important; }
+.ai4g-nav__actions .user-info { background: none !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; }
+.ai4g-nav__actions .hidden { display: none !important; }
+
+.ai4g-nav__actions :is(button, .auth-btn, .ghost-btn, .btn-action, a.ai4g-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px !important;
+  border: 2px solid var(--n-200, #e2e8f0);
+  background: #fff;
+  color: var(--n-700, #334155);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--n-200, #e2e8f0);
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+.ai4g-nav__actions :is(button, .ghost-btn, .btn-action, a.ai4g-btn):hover {
+  border-color: var(--g-300, #6ee7b7);
+  color: var(--g-700, #047857);
+  background: var(--g-50, #ecfdf5);
+}
+.ai4g-nav__actions :is(button, .ghost-btn, .btn-action, a.ai4g-btn) i { font-size: 1.05rem; }
+/* Nút đăng nhập = nút chính */
+.ai4g-nav__actions .auth-btn {
+  background: var(--grad-brand, linear-gradient(135deg, #10b981, #047857));
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 3px 0 var(--g-800, #065f46);
+}
+.ai4g-nav__actions :is(button, .auth-btn, .ghost-btn, .btn-action, a.ai4g-btn):active { transform: translateY(2px); }
+.ai4g-nav__actions .auth-btn:hover { filter: brightness(1.05); color: #fff; }
+/* Nút chỉ có icon (đăng xuất ở trang Giáo án) */
+.ai4g-nav__actions .btn-icon { width: 40px; padding: 0; }
+/* Ô Green Coin */
+.ai4g-nav__actions a.ai4g-coin i { color: var(--c-coin, #f59e0b); }
+
+/* Ảnh đại diện + tên */
+.ai4g-nav__actions img {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 50% !important;
+  border: 0 !important;
+  object-fit: cover;
+  background: var(--g-100, #d1fae5);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--g-200, #a7f3d0);
+  color: transparent;   /* ảnh lỗi: không hiện chữ alt lộn xộn */
+  font-size: 0;
+}
+.ai4g-nav__actions .user-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--n-700, #334155);
+}
+
+/* ---------- Đáp ứng ---------- */
+@media (max-width: 1180px) {
+  .ai4g-nav__brand small { display: none; }
+  .ai4g-nav__actions .user-name { display: none; }
+  .ai4g-nav__actions :is(.btn-action, .ghost-btn) span { display: none; }
+  .ai4g-nav__actions :is(.btn-action, .ghost-btn) { width: 40px; padding: 0; }
+}
+@media (max-width: 720px) {
+  .ai4g-nav { grid-template-columns: auto 1fr auto; gap: 8px; padding: 0 8px; }
+  .ai4g-nav__brand { padding: 0; }
+  .ai4g-nav__brand b, .ai4g-nav__brand small { display: none; }
+  .ai4g-nav__brand img { width: 38px; height: 38px; }
+  .ai4g-nav__actions :is(button, .btn-action, .ghost-btn, a.ai4g-btn) span { display: none; }
+  .ai4g-nav__actions :is(.ghost-btn, a.ai4g-btn) { width: 40px; padding: 0; }
+}
+@media (max-width: 440px) {
+  .ai4g-nav__actions img { display: none; }
+  .ai4g-nav__actions .btn-action { padding: 0 10px; font-size: 0.8rem; }
+}
+@media (pointer: coarse) {
+  .ai4g-nav__actions :is(button, a) { min-height: 44px; }
+}

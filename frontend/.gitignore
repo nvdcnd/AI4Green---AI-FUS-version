@@ -1,0 +1,8 @@
+.env
+*.env
+serviceAccount*.json
+_stub/
+_preview*.html
+node_modules/
+.DS_Store
+Thumbs.db

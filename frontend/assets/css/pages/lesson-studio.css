@@ -1,0 +1,63 @@
+/* Xưởng giáo án STEAM: giao diện thẻ "sticker" giống các trang khác (Baloo 2 + màu Emerald từ tokens.css).
+   Nạp SAU theme.css nên chỉ ghi đè những gì cần. */
+html[data-page="lesson"] .main-workspace { padding: 28px clamp(14px, 3vw, 40px) 48px; }
+html[data-page="lesson"] .main-workspace > * { max-width: 1000px; margin-left: auto; margin-right: auto; }
+
+/* Đầu trang */
+.studio-hero { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px 22px; margin-bottom: 24px;
+  background: var(--c-surface); border: 2px solid var(--c-edge); border-radius: var(--r-card); box-shadow: var(--sh-card); }
+.studio-hero img { flex: none; }
+.studio-hero > div { flex: 1 1 280px; }
+.studio-hero h1 { margin: 0; font-size: clamp(1.5rem, 3.4vw, 2.1rem); line-height: 1.1; color: var(--c-ink); font-weight: 800; }
+.studio-hero p { margin: 4px 0 0; color: var(--c-text-2); font-weight: 600; }
+.studio-free { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: var(--r-pill);
+  background: var(--g-50); border: 2px solid var(--g-200); color: var(--g-800); font-weight: 800; font-size: .95rem; }
+
+/* Mỗi bước là 1 thẻ lớn */
+html[data-page="lesson"] .step-content.active { background: var(--c-surface); border: 2px solid var(--c-edge); border-radius: var(--r-card);
+  box-shadow: var(--sh-card); padding: clamp(18px, 3vw, 32px); }
+html[data-page="lesson"] .step-header { margin-bottom: 24px; }
+html[data-page="lesson"] .step-header h2 { font-size: clamp(1.5rem, 3vw, 2rem); color: var(--c-ink); margin-bottom: 6px; }
+html[data-page="lesson"] .step-badge { border-radius: var(--r-pill); background: var(--g-100); color: var(--g-800); font-weight: 800; }
+
+/* Ô nhập + nút kiểu bấm được (đáy dày) */
+html[data-page="lesson"] :is(.form-input, .form-textarea) { border: 2px solid var(--n-200); border-radius: 14px; background: var(--n-50); font-family: var(--font-sans); font-weight: 600; }
+html[data-page="lesson"] :is(.form-input, .form-textarea):focus { border-color: var(--g-500); background: #fff; box-shadow: 0 0 0 4px var(--c-brand-ring); }
+html[data-page="lesson"] .form-group label { font-weight: 800; color: var(--n-700); }
+html[data-page="lesson"] .btn-primary { background: var(--grad-brand); box-shadow: 0 4px 0 var(--g-800); border-radius: 16px; font-weight: 800; }
+html[data-page="lesson"] .btn-primary:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--g-800); }
+html[data-page="lesson"] .btn-outline { border-radius: 16px; font-weight: 800; box-shadow: 0 4px 0 var(--n-200); }
+html[data-page="lesson"] .step-item { border-radius: 18px; }
+html[data-page="lesson"] .step-item.active { box-shadow: 0 4px 0 var(--g-200); }
+html[data-page="lesson"] .feature-btn, html[data-page="lesson"] .btn-library { border-radius: 16px; font-weight: 800; }
+
+/* Bắt đầu nhanh */
+.quick-start { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: -6px 0 22px; padding: 12px 14px;
+  border-radius: 18px; background: var(--c-coin-soft); border: 2px dashed #fcd34d; }
+.quick-start__label { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; color: #92400e; }
+.quick-start__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.qs-chip { min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 2px solid #fde68a; background: #fff;
+  font: 700 .95rem var(--font-sans); color: var(--n-700); cursor: pointer; transition: transform .12s, border-color .12s; }
+.qs-chip:hover { border-color: var(--c-coin); transform: translateY(-1px); }
+.qs-chip:focus-visible, .extra-btn:focus-visible { outline: 3px solid var(--g-400); outline-offset: 2px; }
+
+/* Bổ sung bằng AI */
+.extras { margin: 20px 0; padding: 18px; border-radius: 20px; background: var(--g-50); border: 2px solid var(--g-200); }
+.extras h3 { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--c-ink); font-size: 1.15rem; }
+.extras > p { margin: 4px 0 12px; color: var(--c-text-2); font-weight: 600; }
+.extras__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.extra-btn { display: grid; justify-items: start; gap: 2px; padding: 14px; border-radius: 16px; border: 2px solid var(--c-edge);
+  background: #fff; box-shadow: 0 4px 0 var(--c-edge); text-align: left; cursor: pointer; font-family: var(--font-sans); transition: transform .12s; }
+.extra-btn i { font-size: 1.5rem; color: var(--g-600); }
+.extra-btn b { color: var(--c-ink); font-size: 1rem; }
+.extra-btn small { color: var(--c-text-2); font-weight: 600; }
+.extra-btn:hover { transform: translateY(-2px); }
+.extra-btn:disabled { opacity: .6; cursor: wait; }
+.extra-btn.is-busy i { animation: studio-spin 1s linear infinite; }
+@keyframes studio-spin { to { transform: rotate(360deg); } }
+#lessonContent section[data-extra] { margin-top: 18px; padding-top: 12px; border-top: 2px dashed var(--g-200); }
+
+@media (max-width: 768px) {
+  .studio-hero img { width: 56px; }
+  .studio-free { font-size: .85rem; }
+}

@@ -1,0 +1,128 @@
+/* =========================================================================
+   AI4Green – thông báo, hộp thoại, nút dùng chung (đi kèm assets/js/core/ui.js)
+   ========================================================================= */
+
+/* ---------- Nút ---------- */
+.ai4g-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 42px; padding: 0 18px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid transparent;
+  font: 600 0.92rem/1 var(--font-sans, system-ui) !important;
+  cursor: pointer; text-decoration: none; white-space: nowrap;
+  transition: background 150ms, border-color 150ms, color 150ms, transform 150ms, box-shadow 150ms;
+}
+.ai4g-btn:active { transform: translateY(1px); }
+.ai4g-btn--primary { background: var(--c-brand, #059669); color: #fff; box-shadow: var(--sh-brand); }
+.ai4g-btn--primary:hover { background: var(--c-brand-hover, #047857); }
+.ai4g-btn--danger { background: var(--c-danger, #dc2626); color: #fff; box-shadow: 0 8px 20px rgba(220, 38, 38, 0.22); }
+.ai4g-btn--danger:hover { background: #b91c1c; }
+.ai4g-btn--ghost { background: #fff; color: var(--n-700, #334155); border-color: var(--c-border, #e2e8f0); }
+.ai4g-btn--ghost:hover { background: var(--n-50, #f8fafc); border-color: var(--n-300, #cbd5e1); }
+
+/* ---------- Toast ---------- */
+.ai4g-toasts {
+  position: fixed;
+  top: calc(var(--nav-offset, 82px) + 8px);
+  right: 16px;
+  z-index: var(--z-toast, 10000);
+  display: flex; flex-direction: column; gap: 10px;
+  width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.ai4g-toast {
+  --tone: var(--c-info, #0284c7);
+  --tone-soft: var(--c-info-soft, #e0f2fe);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 12px 14px 14px;
+  background: #fff;
+  border: 1px solid var(--c-border, #e2e8f0);
+  border-radius: var(--r-lg, 16px);
+  box-shadow: var(--sh-lg, 0 18px 48px rgba(15, 23, 42, 0.12));
+  overflow: hidden;
+  pointer-events: auto;
+  font-family: var(--font-sans, system-ui) !important;
+  animation: ai4g-toast-in 320ms var(--ease, ease) both;
+}
+.ai4g-toast::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--tone);
+}
+.ai4g-toast--success { --tone: var(--c-success, #059669); --tone-soft: var(--c-success-soft, #ecfdf5); }
+.ai4g-toast--error   { --tone: var(--c-danger, #dc2626);  --tone-soft: var(--c-danger-soft, #fef2f2); }
+.ai4g-toast--warning { --tone: var(--c-warning, #d97706); --tone-soft: var(--c-warning-soft, #fffbeb); }
+.ai4g-toast--coin    { --tone: var(--c-coin, #f59e0b);    --tone-soft: var(--c-coin-soft, #fef3c7); }
+.ai4g-toast--loading { --tone: var(--c-brand, #059669);   --tone-soft: var(--g-50, #ecfdf5); }
+
+.ai4g-toast__icon {
+  width: 34px; height: 34px; border-radius: 10px;
+  display: grid; place-items: center;
+  background: var(--tone-soft); color: var(--tone);
+  font-size: 1.2rem;
+}
+.ai4g-toast--loading .ai4g-toast__icon i { animation: ai4g-spin 0.9s linear infinite; }
+.ai4g-toast__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 1px; }
+.ai4g-toast__title { font-size: 0.92rem; font-weight: 700; color: var(--c-text, #0f172a); line-height: 1.3; }
+.ai4g-toast__msg { font-size: 0.86rem; color: var(--c-text-2, #475569); line-height: 1.45; word-break: break-word; }
+.ai4g-toast__close {
+  width: 28px; height: 28px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--c-text-3, #94a3b8); cursor: pointer; display: grid; place-items: center; font-size: 1.05rem;
+}
+.ai4g-toast__close:hover { background: var(--n-100, #f1f5f9); color: var(--n-700, #334155); }
+.ai4g-toast__bar {
+  position: absolute; left: 0; bottom: 0; height: 3px; width: 100%;
+  background: var(--tone); opacity: 0.35; transform-origin: left;
+  animation: ai4g-toast-bar linear forwards;
+}
+.ai4g-toast.is-leaving { animation: ai4g-toast-out 240ms ease forwards; }
+
+@keyframes ai4g-toast-in { from { opacity: 0; transform: translateX(24px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes ai4g-toast-out { to { opacity: 0; transform: translateX(24px); height: 0; margin: -5px 0; padding-top: 0; padding-bottom: 0; } }
+@keyframes ai4g-toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes ai4g-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 640px) {
+  .ai4g-toasts { top: auto; bottom: 14px; right: 50%; transform: translateX(50%); }
+  @keyframes ai4g-toast-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+}
+
+/* ---------- Hộp thoại ---------- */
+.ai4g-dialog {
+  position: fixed; inset: 0; z-index: calc(var(--z-toast, 10000) + 1);
+  display: grid; place-items: center; padding: 20px;
+  animation: ai4g-fade 160ms ease both;
+}
+.ai4g-dialog__backdrop { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(3px); }
+.ai4g-dialog__card {
+  position: relative;
+  width: min(420px, 100%);
+  background: #fff;
+  border-radius: var(--r-xl, 22px);
+  padding: 26px 24px 22px;
+  text-align: center;
+  box-shadow: 0 30px 80px rgba(15, 23, 42, 0.3);
+  animation: ai4g-pop 260ms var(--ease, ease) both;
+  font-family: var(--font-sans, system-ui) !important;
+}
+.ai4g-dialog__mascot {
+  width: 84px; height: 100px; margin: -64px auto 6px; display: block;
+  filter: drop-shadow(0 8px 14px rgba(15, 23, 42, 0.18));
+}
+.ai4g-dialog__title {
+  margin: 0 0 6px; font: 800 1.35rem/1.25 var(--font-display, system-ui) !important;
+  color: var(--c-text, #0f172a);
+}
+.ai4g-dialog__msg { margin: 0; color: var(--c-text-2, #475569); font-size: 0.95rem; line-height: 1.55; white-space: pre-line; }
+.ai4g-dialog__actions { display: flex; gap: 10px; margin-top: 20px; }
+.ai4g-dialog__actions .ai4g-btn { flex: 1; }
+.ai4g-dialog.is-leaving { animation: ai4g-fade 160ms ease reverse forwards; }
+
+@keyframes ai4g-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ai4g-pop { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ai4g-toast, .ai4g-dialog, .ai4g-dialog__card { animation: none !important; }
+}

@@ -1,0 +1,161 @@
+rules_version = '2';
+
+// =============================================================================
+// AI 4 GREEN — Firestore Security Rules
+//
+// Nguyên tắc:
+//  • XP, coin, vật phẩm mascot, lượt "đã làm" (executions) CHỈ backend được ghi
+//    (backend dùng Firebase Admin SDK nên bỏ qua rules). Client không tự cộng được.
+//  • Người dùng chỉ sửa được hồ sơ của chính mình, và chỉ các field hồ sơ.
+//  • Bài viết: ai cũng đọc; chỉ tác giả/admin sửa nội dung; người khác chỉ được bấm like.
+//  • Tích xanh (is_verified) và bài "system" chỉ admin tạo.
+//
+// Deploy:  firebase deploy --only firestore:rules
+// =============================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['doducquyetlop5a@gmail.com'];
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Chỉ thay đổi đúng các field trong danh sách
+    function onlyChanges(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    // Field hồ sơ mà người dùng được tự sửa
+    function profileFields() {
+      return ['displayName', 'photoURL', 'email', 'tagline', 'coverPhotoURL', 'lastLoginDate'];
+    }
+
+    // Like/bỏ like: chỉ thêm hoặc bớt đúng uid của mình trong mảng likes
+    function isLikeToggle() {
+      let before = resource.data.get('likes', []).toSet();
+      let after = request.resource.data.get('likes', []).toSet();
+      let me = [request.auth.uid].toSet();
+      return signedIn()
+        && onlyChanges(['likes'])
+        && ((after.difference(before) == me && before.difference(after).size() == 0)
+            || (before.difference(after) == me && after.difference(before).size() == 0));
+    }
+
+    // Bài mới tạo: đúng tác giả, chưa có like/lượt làm, không tự gắn tích xanh,
+    // giờ đăng do máy chủ Firebase ghi (serverTimestamp): không phụ thuộc đồng hồ máy người dùng,
+    // không ghi giờ tương lai để ghim bài / nhận thưởng mãi
+    function isValidNewPost() {
+      let d = request.resource.data;
+      return signedIn()
+        && d.author_id == request.auth.uid
+        && d.get('likes', []).size() == 0
+        && d.get('executions', 0) == 0
+        && (isAdmin() || (d.get('is_verified', false) == false && d.get('type', '') != 'system'
+            && d.get('created_at', null) == request.time));
+    }
+
+    // Tác giả sửa bài của mình nhưng không được đụng vào các field "thống kê/phân quyền"
+    function isAuthorEdit() {
+      return signedIn()
+        && resource.data.author_id == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['author_id', 'likes', 'executions', 'is_verified', 'type',
+                     'status', 'approved_by', 'rejected_by', 'created_at']);
+    }
+
+    // =========================
+    // USERS
+    // =========================
+    match /users/{userId} {
+      allow read: if signedIn();
+
+      // Tạo hồ sơ lần đầu: chỉ field hồ sơ (không tự set xp/coins)
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(profileFields().concat(['createdAt', 'completedProjects']))
+        && request.resource.data.get('completedProjects', []).size() == 0;
+
+      allow update: if isAdmin() || (isSelf(userId) && onlyChanges(profileFields()));
+      allow delete: if isAdmin() || isSelf(userId);
+
+      match /history/{docId} {
+        allow read, write: if isAdmin() || isSelf(userId);
+      }
+
+      // Nhật ký nhận thưởng: chỉ backend ghi
+      match /reward_events/{eventId} {
+        allow read: if isAdmin() || isSelf(userId);
+        allow write: if false;
+      }
+    }
+
+    // =========================
+    // POSTS (bài chia sẻ nhanh)
+    // =========================
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if isValidNewPost();
+      allow update: if isAdmin() || isAuthorEdit() || isLikeToggle();
+      allow delete: if isAdmin() || (signedIn() && resource.data.author_id == request.auth.uid);
+    }
+
+    // =========================
+    // PROJECTS (dự án tái chế)
+    // =========================
+    match /projects/{projectId} {
+      allow read: if true;
+      allow create: if isValidNewPost();
+      allow update: if isAdmin() || isAuthorEdit() || isLikeToggle();
+      allow delete: if isAdmin() || (signedIn() && resource.data.author_id == request.auth.uid);
+    }
+
+    // =========================
+    // LESSONS (giáo án)
+    // =========================
+    match /lessons/{lessonId} {
+      // Giáo án riêng chỉ chủ sở hữu đọc được (trước đây ai đăng nhập cũng đọc được hết)
+      allow read: if isAdmin()
+        || resource.data.get('isPublic', false) == true
+        || (signedIn() && (resource.data.get('uid', '') == request.auth.uid
+                           || resource.data.get('authorId', '') == request.auth.uid));
+
+      allow create: if isAdmin()
+        || (signedIn() && request.resource.data.authorId == request.auth.uid);
+
+      // Chủ sở hữu sửa được; giáo án cũ chưa có authorId thì người tạo (field uid) được "nhận" lại.
+      allow update: if isAdmin()
+        || (signedIn()
+            && (resource.data.get('authorId', resource.data.get('uid', '')) == request.auth.uid)
+            && request.resource.data.authorId == request.auth.uid);
+
+      allow delete: if isAdmin()
+        || (signedIn() && resource.data.get('authorId', resource.data.get('uid', '')) == request.auth.uid);
+    }
+
+    // =========================
+    // LESSON_PROJECTS (dự án giáo án đầy đủ)
+    // =========================
+    match /lesson_projects/{projectId} {
+      allow read, update, delete: if isAdmin()
+        || (signedIn() && resource.data.get('authorId', '') == request.auth.uid);
+      allow create: if isAdmin()
+        || (signedIn() && request.resource.data.get('authorId', '') == request.auth.uid);
+    }
+
+    // =========================
+    // MẶC ĐỊNH: CHẶN HẾT
+    // =========================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

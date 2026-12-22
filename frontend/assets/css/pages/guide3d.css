@@ -1,0 +1,114 @@
+/* Hướng dẫn 3D: khung trái là nội dung bước, khung phải là sân khấu 3D */
+/* Thanh menu nổi (position fixed) nên chừa chỗ phía trên */
+html[data-page="guide3d"] { --g3d-top: calc(var(--nav-h, 60px) + 24px); }
+html[data-page="guide3d"] body { margin: 0; padding-top: var(--g3d-top); background: var(--n-100); font-family: "Baloo 2", system-ui, sans-serif; color: var(--n-800); }
+
+.g3d {
+  display: grid;
+  grid-template-columns: minmax(320px, 400px) 1fr;
+  height: calc(100dvh - var(--g3d-top));
+  min-height: 540px;
+}
+
+.g3d-panel {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 24px 24px 20px;
+  background: var(--n-0);
+  border-right: 1px solid var(--n-200);
+  overflow-y: auto;
+}
+.g3d-kicker { margin: 0; font-size: .85rem; font-weight: 700; color: var(--g-700); display: flex; gap: 6px; align-items: center; }
+.g3d-stepno {
+  align-self: flex-start; padding: 2px 12px; border-radius: 999px;
+  background: var(--g-50); color: var(--g-700); font-weight: 700; font-size: .85rem; letter-spacing: .04em; text-transform: uppercase;
+}
+.g3d-panel h1 { margin: 2px 0 0; font-size: 1.75rem; line-height: 1.2; color: var(--n-900); }
+.g3d-text { margin: 0; font-size: 1.05rem; line-height: 1.55; color: var(--n-700); }
+
+.g3d-need { display: flex; flex-wrap: wrap; gap: 6px; }
+.g3d-need:empty { display: none; }
+.g3d-chip { padding: 3px 10px; border-radius: 999px; background: var(--n-100); border: 1px solid var(--n-200); font-size: .9rem; font-weight: 600; color: var(--n-700); }
+
+.g3d-note { display: flex; gap: 10px; padding: 10px 12px; border-radius: 12px; margin-top: 6px; font-size: .97rem; line-height: 1.45; }
+.g3d-note i { font-size: 1.25rem; line-height: 1.2; }
+.g3d-note b { display: block; }
+.g3d-note--warn { background: #fef2f2; color: #991b1b; }
+.g3d-note--tip  { background: #fffbeb; color: #92400e; }
+.g3d-note--sci  { background: var(--g-50); color: var(--g-800); }
+.g3d-note--try  { background: #eff6ff; color: #1e40af; }
+
+.g3d-sec { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--n-200); }
+.g3d-sec h2 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 6px; color: var(--n-900); }
+.g3d-sec--why { background: var(--g-50); border-color: var(--g-200); }
+.g3d-sec--why h2 { color: var(--g-800); }
+.g3d-steam { display: flex; flex-wrap: wrap; gap: 6px; }
+.g3d-tag { padding: 1px 10px; border-radius: 999px; font-size: .82rem; font-weight: 700; color: #fff; }
+.g3d-tag--S { background: #2563eb; }
+.g3d-tag--T { background: #7c3aed; }
+.g3d-tag--E { background: #ea580c; }
+.g3d-tag--A { background: #db2777; }
+.g3d-tag--M { background: #0891b2; }
+.g3d-ask { background: var(--n-0); border: 1px dashed var(--g-400); border-radius: 12px; padding: 8px 12px; }
+.g3d-ask summary { cursor: pointer; font-weight: 700; color: var(--g-800); list-style: none; }
+.g3d-ask summary::-webkit-details-marker { display: none; }
+.g3d-ask summary::before { content: "❓ "; }
+.g3d-ask summary::after { content: " (bấm để xem gợi ý)"; font-weight: 500; color: var(--n-500); font-size: .88rem; }
+.g3d-ask[open] summary::after { content: ""; }
+.g3d-ask p { margin: 8px 0 0; line-height: 1.5; color: var(--n-700); }
+
+.g3d-btn[aria-pressed="true"] { background: var(--g-50); border-color: var(--g-500); color: var(--g-700); }
+
+.g3d-foot { margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 12px; }
+.g3d-progress { display: flex; gap: 4px; }
+.g3d-progress button {
+  flex: 1; height: 8px; padding: 0; border: 0; border-radius: 4px; cursor: pointer;
+  background: var(--n-200); transition: background .2s;
+}
+.g3d-progress button.is-done { background: var(--g-300); }
+.g3d-progress button[aria-selected="true"] { background: var(--g-600); }
+
+.g3d-controls { display: flex; gap: 8px; }
+.g3d-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 16px; border-radius: 12px; cursor: pointer;
+  font: inherit; font-weight: 700; font-size: 1rem;
+  background: var(--n-0); color: var(--n-700); border: 1px solid var(--n-300);
+}
+.g3d-btn:hover:not(:disabled) { background: var(--n-50); }
+.g3d-btn:disabled { opacity: .4; cursor: default; }
+.g3d-btn--main { flex: 1; background: var(--g-600); border-color: var(--g-600); color: #fff; }
+.g3d-btn--main:hover:not(:disabled) { background: var(--g-700); }
+.g3d-btn--ghost { width: 44px; padding: 0; }
+.g3d-btn:focus-visible, .g3d-progress button:focus-visible { outline: 3px solid var(--g-300); outline-offset: 2px; }
+
+.g3d-stage {  overflow: hidden; background: #e9f2ee; }
+.g3d-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.g3d-hint {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); margin: 0;
+  padding: 4px 12px; border-radius: 999px; background: rgba(15, 23, 42, .55); color: #fff;
+  font-size: .85rem; pointer-events: none; white-space: nowrap;
+}
+.g3d-loading {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-weight: 700; color: var(--g-700); background: #e9f2ee; z-index: 1;
+}
+.g3d-loading[hidden] { display: none; }
+
+@media (max-width: 860px) {
+  .g3d { grid-template-columns: 1fr; height: auto; min-height: 0; }
+  .g3d-stage { order: -1; height: 56vh; min-height: 300px; }
+  .g3d-panel { border-right: 0; padding: 16px; }
+  .g3d-panel h1 { font-size: 1.45rem; }
+  .g3d-foot { position: sticky; bottom: 0; background: var(--n-0); padding-bottom: 8px; }
+}
+
+/* Hướng dẫn 3D cho dự án thư viện */
+.g3d-cover { width: 100%; max-height: 170px; object-fit: cover; border-radius: 16px; border: 1px solid var(--n-200); }
+.g3d-clean { margin: 0; padding-left: 20px; font-weight: 600; color: #075985; line-height: 1.5; }
+.g3d-stage { position: relative; }
+a.g3d-btn { text-decoration: none; }
+/* Lưu + Flashcard */
+.g3d-tools { display: flex; gap: 8px; margin: 0 0 10px; }
+.g3d-tool { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 2px solid var(--g-200, #a7f3d0); background: #fff; color: var(--g-700, #047857); font: 800 .9rem var(--font-sans); cursor: pointer; text-decoration: none; }
+.g3d-tool[aria-pressed="true"] { background: #fdf2f8; border-color: #f472b6; color: #be185d; }
+.g3d-tool[aria-pressed="true"] i::before { content: "\ee0a"; }

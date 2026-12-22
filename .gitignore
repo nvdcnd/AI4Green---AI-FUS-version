@@ -1,0 +1,23 @@
+# Bí mật — KHÔNG đưa lên GitHub
+.env
+**/serviceAccount*.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Node / Firebase
+node_modules/
+firebase-debug.log
+firestore-debug.log
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+
+
+
